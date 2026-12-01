@@ -27,7 +27,6 @@ REQUIRED_ERD_TABLES = {
     "loaiphong", "phong", "khach", "booking",
     "dichvu", "muacaodiem", "pay", "hoadon",
 }
-REQUIRED_SUPPORT_TABLES = {"users", "payment_qr", "sepay_webhook_events"}
 
 app = FastAPI(
     title="Hotel Booking Management API",
@@ -109,8 +108,7 @@ def database_health_check(db=Depends(get_db)):
         views = {row[0] for row in objects if row[1] == "view"}
         triggers = {row[0] for row in objects if row[1] == "trigger"}
         required = {
-            "loaiphong", "phong", "khach", "booking", "dichvu", "muacaodiem",
-            "phong_muacaodiem", "pay", "hoadon", "payment_qr", "sepay_webhook_events", "users",
+            "loaiphong", "phong", "khach", "booking", "dichvu", "muacaodiem", "pay", "hoadon",
         }
         missing = sorted(required - tables)
         if missing:

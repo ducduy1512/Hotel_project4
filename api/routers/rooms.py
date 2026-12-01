@@ -199,12 +199,12 @@ def create_room(room: RoomCreate, db=Depends(get_db)):
 
         # Phòng mới cũng tham gia các mùa cao điểm đã tạo trước đó.
         # Tỷ lệ được lấy theo loại phòng của phòng vật lý mới.
-        cursor.execute("SELECT id FROM muacaodiem ORDER BY id")
+        cursor.execute("SELECT DISTINCT tu_ngay, den_ngay FROM muacaodiem ORDER BY tu_ngay, den_ngay")
         existing_seasons = cursor.fetchall()
         if existing_seasons:
             cursor.executemany(
-                "INSERT INTO phong_muacaodiem (phong_id, muacaodiem_id, he_so_phu_thu) VALUES (%s, %s, %s)",
-                [(new_id, int(item["id"]), peak_rate) for item in existing_seasons],
+                "INSERT INTO muacaodiem (tu_ngay, den_ngay, he_so_gia, phong_id) VALUES (%s, %s, %s, %s)",
+                [(item["tu_ngay"], item["den_ngay"], peak_rate, new_id) for item in existing_seasons],
             )
         db.commit()
 
@@ -330,7 +330,7 @@ def update_room(
                 db.rollback()
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             cursor.execute(
-                "UPDATE phong_muacaodiem SET he_so_phu_thu=%s WHERE phong_id=%s",
+                "UPDATE muacaodiem SET he_so_gia=%s WHERE phong_id=%s",
                 (peak_rate, room_id),
             )
             db.commit()

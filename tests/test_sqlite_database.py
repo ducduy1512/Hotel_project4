@@ -21,14 +21,14 @@ def test_database_initializes_schema_seed_and_integrity(monkeypatch, tmp_path):
         views = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='view'")}
         triggers = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
         expected_tables = {
-            "booking", "dichvu", "hoadon", "khach", "loaiphong", "muacaodiem",
-            "pay", "payment_qr", "phong", "phong_muacaodiem", "sepay_webhook_events", "users",
+            "booking", "dichvu", "hoadon", "khach", "loaiphong", "muacaodiem", "pay", "phong",
         }
-        assert expected_tables.issubset(tables)
-        assert len(views) == 10
-        assert len(triggers) == 17
-        assert conn.execute("SELECT COUNT(*) FROM booking").fetchone()[0] == 26
-        assert conn.execute("SELECT COUNT(*) FROM dichvu").fetchone()[0] == 176
+        assert tables - {"sqlite_sequence"} == expected_tables
+        assert {"users", "payment_qr", "phong_muacaodiem"}.issubset(views)
+        assert len(views) == 13
+        assert len(triggers) == 19
+        assert conn.execute("SELECT COUNT(*) FROM booking").fetchone()[0] == 27
+        assert conn.execute("SELECT COUNT(*) FROM dichvu").fetchone()[0] == 184
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     finally:
         conn.close()
@@ -61,7 +61,7 @@ def test_business_flow_create_booking_payment_invoice(monkeypatch, tmp_path):
     try:
         cursor.execute("SELECT id FROM phong WHERE trang_thai='SAN_SANG' ORDER BY id LIMIT 1")
         room_id = cursor.fetchone()["id"]
-        cursor.execute("SELECT id FROM khach ORDER BY id LIMIT 1")
+        cursor.execute("SELECT id FROM khach WHERE role <> 'ADMIN' ORDER BY id LIMIT 1")
         customer_id = cursor.fetchone()["id"]
 
         cursor.callproc("sp_tao_booking", [room_id, customer_id, "2027-02-10", "2027-02-12"])
@@ -89,4 +89,52 @@ def test_business_flow_create_booking_payment_invoice(monkeypatch, tmp_path):
         assert cursor.fetchone()["trang_thai"] == "DA_XAC_NHAN"
     finally:
         cursor.close()
+        conn.close()
+
+
+def test_compatibility_views_keep_login_and_qr_flows_in_eight_tables(monkeypatch, tmp_path):
+    db_path = _fresh_database(monkeypatch, tmp_path)
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO khach (ho_ten, cccd, sdt) VALUES (?, ?, ?)",
+            ("Khách thử đăng ký", "TESTCCCD001", "0900000001"),
+        )
+        customer_id = conn.execute(
+            "SELECT id FROM khach WHERE cccd='TESTCCCD001'"
+        ).fetchone()[0]
+        conn.execute(
+            """INSERT INTO users (username, full_name, password_hash, role, khach_id, is_active)
+               VALUES (?, ?, ?, 'CUSTOMER', ?, 1)""",
+            ("test_view_user", "Khách thử đăng ký", "hash-for-test", customer_id),
+        )
+        account = conn.execute(
+            "SELECT id, khach_id, role FROM users WHERE username='test_view_user'"
+        ).fetchone()
+        assert account[0] > 0
+        assert account[1:] == (customer_id, "CUSTOMER")
+
+        conn.execute(
+            "INSERT INTO payment_qr (pay_id, payment_code) VALUES (15, 'HTL_TEST_15')"
+        )
+        qr = conn.execute(
+            "SELECT payment_code FROM pay WHERE id=15"
+        ).fetchone()
+        assert qr == ("HTL_TEST_15",)
+
+        # The old junction name is now a read-only view over direct room-season rows.
+        direct_count = conn.execute("SELECT COUNT(*) FROM muacaodiem").fetchone()[0]
+        view_count = conn.execute("SELECT COUNT(*) FROM phong_muacaodiem").fetchone()[0]
+        assert direct_count == view_count == 12
+
+        physical_tables = {
+            row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+        assert physical_tables == {
+            "loaiphong", "phong", "khach", "muacaodiem",
+            "booking", "dichvu", "pay", "hoadon",
+        }
+    finally:
         conn.close()

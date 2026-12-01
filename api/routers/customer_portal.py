@@ -71,11 +71,10 @@ def _room_price_preview(cursor, room_id: int, ngay_nhan: date, ngay_tra: date):
     has_peak = False
     while day < ngay_tra:
         cursor.execute(
-            """SELECT m.id, pm.he_so_phu_thu AS he_so_gia
+            """SELECT m.id, m.he_so_gia AS he_so_gia
                FROM muacaodiem m
-               JOIN phong_muacaodiem pm ON pm.muacaodiem_id = m.id
-               WHERE pm.phong_id = %s AND %s BETWEEN m.tu_ngay AND m.den_ngay
-               ORDER BY pm.he_so_phu_thu DESC, m.id DESC LIMIT 1""",
+               WHERE m.phong_id = %s AND %s BETWEEN m.tu_ngay AND m.den_ngay
+               ORDER BY m.he_so_gia DESC, m.id DESC LIMIT 1""",
             (room_id, day),
         )
         season = cursor.fetchone()

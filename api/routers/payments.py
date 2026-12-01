@@ -190,22 +190,10 @@ def get_payment_webhook_events(
     db=Depends(get_db),
 ):
     """ADMIN audit view for SePay callbacks, including unmatched/amount-mismatch transfers."""
-    cursor = db.cursor(dictionary=True)
-    try:
-        cursor.execute(
-            """SELECT id, transaction_id, gateway, account_number, payment_code,
-                      transfer_type, transfer_amount, reference_code, transaction_date,
-                      pay_id, processing_result, received_at, processed_at
-               FROM sepay_webhook_events
-               ORDER BY id DESC LIMIT %s""",
-            (limit,),
-        )
-        rows = cursor.fetchall()
-        return {"total": len(rows), "events": rows}
-    except Error as exc:
-        raise HTTPException(status_code=500, detail=f"Không đọc được nhật ký webhook: {exc}") from exc
-    finally:
-        cursor.close()
+    from api.routers.sepay_event_store import list_events
+
+    rows = list_events(limit)
+    return {"total": len(rows), "events": rows}
 
 
 @router.get("/{payment_id:int}")

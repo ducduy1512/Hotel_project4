@@ -611,7 +611,11 @@ def register(
             )
         )
 
-        user_id = cursor.lastrowid
+        cursor.execute("SELECT id FROM users WHERE username = %s", (username,))
+        inserted_user = cursor.fetchone()
+        if inserted_user is None:
+            raise Error("Tai khoan vua tao khong the doc lai tu VIEW users.")
+        user_id = inserted_user["id"]
 
         db.commit()
 
@@ -655,7 +659,7 @@ def register(
 
         raise HTTPException(
             status_code=500,
-            detail="Không thể tạo tài khoản. Hãy kiểm tra bảng users và khach."
+            detail="Không thể tạo tài khoản. Hãy kiểm tra dữ liệu tài khoản và hồ sơ khách hàng."
         ) from exc
 
     except Exception:

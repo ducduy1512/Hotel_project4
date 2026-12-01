@@ -52,13 +52,28 @@ def initialize_database() -> None:
                 check_conn.close()
             except sqlite3.Error as exc:
                 raise RuntimeError(f"File SQLite hiện có nhưng không đọc được: {DB_PATH}: {exc}") from exc
-            required = {"booking", "dichvu", "hoadon", "khach", "loaiphong", "muacaodiem",
-                        "pay", "payment_qr", "phong", "phong_muacaodiem", "sepay_webhook_events", "users"}
+            required = {"booking", "dichvu", "hoadon", "khach", "loaiphong", "muacaodiem", "pay", "phong"}
+            if required.issubset(existing_tables) and (existing_tables - required):
+                # Upgrade the previous layout (which used helper tables for
+                # accounts, QR, webhook audit and room-season mapping) without
+                # losing the installed user's booking/payment history.
+                from sqlite_database.migrate_legacy import migrate_legacy_database
+                migrate_legacy_database(
+                    DB_PATH,
+                    SQLITE_DIR / "schema.sql",
+                    SQLITE_DIR / "views.sql",
+                    SQLITE_DIR / "triggers.sql",
+                )
+                check_conn = sqlite3.connect(DB_PATH, timeout=5)
+                existing_tables = {r[0] for r in check_conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()}
+                check_conn.close()
             missing = sorted(required - existing_tables)
             if missing:
                 raise RuntimeError(
                     f"Database {DB_PATH} chưa khởi tạo đầy đủ (thiếu: {', '.join(missing)}). "
-                    "Hãy sao lưu file rồi xóa database bị lỗi để project tự tạo lại."
+                    "Hãy sao lưu file rồi khởi tạo lại database."
                 )
             _initialized_path.add(key)
             return
@@ -330,11 +345,10 @@ def _season_snapshot(conn, room_id, checkin, checkout):
     details = []
     day = start
     while day < end:
-        season = _one(conn, """SELECT m.id, pm.he_so_phu_thu FROM muacaodiem m
-            JOIN phong_muacaodiem pm ON pm.muacaodiem_id=m.id
-            WHERE pm.phong_id=? AND ? BETWEEN m.tu_ngay AND m.den_ngay
+        season = _one(conn, """SELECT m.id, m.he_so_gia FROM muacaodiem m
+            WHERE m.phong_id=? AND ? BETWEEN m.tu_ngay AND m.den_ngay
             ORDER BY m.id DESC LIMIT 1""", (room_id, day.isoformat()))
-        rate = Decimal(str(season["he_so_phu_thu"])) if season else Decimal("0.00")
+        rate = Decimal(str(season["he_so_gia"])) if season else Decimal("0.00")
         fee = (base * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if season:
             applied = 1

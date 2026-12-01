@@ -25,6 +25,7 @@ def get_customers(db=Depends(get_db)):
         cursor.execute("""
             SELECT id, ho_ten, cccd, sdt
             FROM khach
+            WHERE role <> 'ADMIN'
             ORDER BY id
         """)
 
@@ -46,7 +47,7 @@ def get_customer(customer_id: int, db=Depends(get_db)):
         cursor.execute("""
             SELECT id, ho_ten, cccd, sdt
             FROM khach
-            WHERE id = %s
+            WHERE id = %s AND role <> 'ADMIN'
         """, (customer_id,))
 
         customer = cursor.fetchone()
@@ -124,7 +125,7 @@ def update_customer(
 
     try:
         cursor.execute(
-            "SELECT id FROM khach WHERE id = %s",
+            "SELECT id FROM khach WHERE id = %s AND role <> 'ADMIN'",
             (customer_id,)
         )
 
@@ -152,7 +153,7 @@ def update_customer(
         cursor.execute("""
             SELECT id, ho_ten, cccd, sdt
             FROM khach
-            WHERE id = %s
+            WHERE id = %s AND role <> 'ADMIN'
         """, (customer_id,))
 
         return {
@@ -188,7 +189,7 @@ def delete_customer(
 
     try:
         cursor.execute(
-            "SELECT id FROM khach WHERE id = %s",
+            "SELECT id FROM khach WHERE id = %s AND role <> 'ADMIN'",
             (customer_id,)
         )
 

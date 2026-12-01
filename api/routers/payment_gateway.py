@@ -9,9 +9,10 @@ import time
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from database import Error, IntegrityError
+from database import Error
 
 from api.database import get_db
+from api.routers.sepay_event_store import add_event, update_event
 
 router = APIRouter(prefix="/api/webhooks", tags=["Payment Gateway Webhooks"])
 PAYMENT_CODE_RE = re.compile(r"\bHTL\d{8,}\b", re.IGNORECASE)
@@ -107,31 +108,29 @@ async def receive_sepay_webhook(request: Request, db=Depends(get_db)):
 
     cursor = db.cursor(dictionary=True)
     try:
+        event_id = add_event({
+            "transaction_id": transaction_id,
+            "gateway": gateway,
+            "account_number": account_number or None,
+            "payment_code": payment_code or None,
+            "transfer_type": transfer_type or None,
+            "transfer_amount": float(transfer_amount),
+            "reference_code": reference_code or None,
+            "transaction_date": transaction_date or None,
+            "pay_id": None,
+            "processing_result": "PROCESSING",
+            "raw_payload": raw_json,
+            "received_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "processed_at": None,
+        })
+        if event_id is None:
+            return {"success": True, "duplicate": True, "message": "Giao dịch SePay đã được nhận trước đó."}
+
         db.start_transaction()
-        try:
-            cursor.execute(
-                """INSERT INTO sepay_webhook_events
-                   (transaction_id, gateway, account_number, payment_code, transfer_type,
-                    transfer_amount, reference_code, transaction_date, processing_result, raw_payload)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'PROCESSING',%s)""",
-                (transaction_id, gateway, account_number or None, payment_code or None,
-                 transfer_type or None, transfer_amount, reference_code or None,
-                 transaction_date or None, raw_json),
-            )
-            event_id = cursor.lastrowid
-        except IntegrityError as exc:
-            db.rollback()
-            if getattr(exc, "errno", None) == 1062:
-                return {"success": True, "duplicate": True, "message": "Giao dịch SePay đã được nhận trước đó."}
-            raise
 
         def finish(result: str, pay_id=None):
-            cursor.execute(
-                """UPDATE sepay_webhook_events
-                   SET processing_result=%s, pay_id=%s, processed_at=CURRENT_TIMESTAMP
-                   WHERE id=%s""",
-                (result, pay_id, event_id),
-            )
+            update_event(event_id, processing_result=result, pay_id=pay_id,
+                         processed_at=time.strftime("%Y-%m-%d %H:%M:%S"))
             db.commit()
             return {"success": True, "result": result, "pay_id": pay_id}
 
@@ -179,16 +178,16 @@ async def receive_sepay_webhook(request: Request, db=Depends(get_db)):
             return finish("PAYMENT_NOT_PENDING", pay_id)
 
         cursor.execute(
-            """UPDATE payment_qr
+            """UPDATE pay
                SET sepay_transaction_id=%s, sepay_reference_code=%s,
                    received_amount=%s, received_account_number=%s,
                    received_at=CURRENT_TIMESTAMP
-               WHERE pay_id=%s AND sepay_transaction_id IS NULL""",
+               WHERE id=%s AND sepay_transaction_id IS NULL""",
             (transaction_id, reference_code or None, transfer_amount,
              account_number or None, pay_id),
         )
         if cursor.rowcount != 1:
-            raise RuntimeError("Không thể ghi nhận mã giao dịch vào payment_qr.")
+            raise RuntimeError("Không thể ghi nhận mã giao dịch trực tiếp vào PAY.")
         return finish("PAID", pay_id)
 
     except HTTPException:
