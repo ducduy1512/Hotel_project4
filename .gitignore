@@ -37,3 +37,4 @@ __pycache__/
 .env
 data/*.db
 data/.auth_secret
+data/sepay_webhook_events.json

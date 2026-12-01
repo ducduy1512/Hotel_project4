@@ -24,12 +24,15 @@ Phiên bản chạy của project dùng **SQLite nhúng trong Python**. Người
 
 Trong lần chạy đầu tiên, ứng dụng tự tạo `data/hotel_management.db` từ các file SQLite nằm ngay trong Git repository:
 
-- `sqlite_database/schema.sql`: 12 bảng, khóa ngoại, CHECK, UNIQUE và index.
-- `sqlite_database/seed_data.sql`: dữ liệu demo đã được chuyển từ file `hotel_management_full.sql` mà nhóm cung cấp.
+- `sqlite_database/schema.sql`: **8 bảng vật lý theo ERD** (`loaiphong`, `phong`, `muacaodiem`, `khach`, `booking`, `dichvu`, `pay`, `hoadon`), khóa ngoại, CHECK, UNIQUE và index.
+- `sqlite_database/seed_data.sql`: dữ liệu mẫu đầy đủ để khởi tạo database mới.
 - `sqlite_database/views.sql`: 10 view báo cáo.
-- `sqlite_database/triggers.sql`: 17 trigger SQLite cho các ràng buộc và nghiệp vụ quan trọng.
+- `sqlite_database/triggers.sql`: 15 trigger nghiệp vụ và 4 trigger tương thích view (tổng 19 trigger SQLite).
+- `hotel_management_8_tables.sql`: bản MySQL 8.0 tương ứng, gồm 8 bảng vật lý, 15 trigger nghiệp vụ, 3 function và 18 stored procedure.
 
-Database chỉ được khởi tạo và nạp dữ liệu mẫu khi file chưa tồn tại. Những lần chạy sau sử dụng database cục bộ hiện có, không xóa hoặc nạp đè dữ liệu. Nếu file database cũ bị thiếu bảng bắt buộc, ứng dụng báo lỗi để người dùng kiểm tra thay vì tự ý xóa dữ liệu.
+Các dữ liệu hỗ trợ được gộp mà không tạo thêm bảng vật lý: thông tin đăng nhập lưu trong `khach`; thông tin VietQR/SePay lưu trong `pay`; lịch sử webhook lưu tại `data/sepay_webhook_events.json`. Quan hệ mùa cao điểm đã đổi từ bảng nối nhiều-nhiều thành `muacaodiem.phong_id` và `muacaodiem.he_so_gia`, tức mỗi phòng có bản ghi mùa cao điểm riêng. Ba tên cũ `users`, `payment_qr`, `phong_muacaodiem` vẫn có view tương thích trong SQLite; view không phải bảng vật lý.
+
+Database chỉ được khởi tạo và nạp dữ liệu mẫu khi file chưa tồn tại. Khi phát hiện database cũ có các bảng hỗ trợ trước đây, ứng dụng tự chạy migration sang 8 bảng, tạo bản sao `.pre_8_tables.bak` trước khi thay đổi và giữ lại dữ liệu nghiệp vụ. Những lần chạy sau sử dụng database cục bộ hiện có, không xóa hoặc nạp đè dữ liệu.
 
 `data/hotel_management.db` và khóa ký token `data/.auth_secret` là dữ liệu riêng trên từng máy, được loại khỏi Git bằng `.gitignore`. Muốn khởi tạo lại dữ liệu demo từ đầu, hãy tắt ứng dụng, sao lưu rồi xóa `data/hotel_management.db`.
 
@@ -39,7 +42,7 @@ Sau khi nhóm đẩy code mới lên GitHub, người dùng chạy `git pull` r�
 
 ## Các nghiệp vụ database
 
-SQLite không hỗ trợ Stored Procedure theo cú pháp MySQL. Những procedure được API sử dụng đã được chuyển thành logic Python trong `database.py`; 17 trigger và 10 view có phiên bản SQLite riêng. Các API hiện tại vẫn sử dụng chung luồng nghiệp vụ đặt phòng, snapshot giá từng đêm, phụ thu mùa cao điểm, dịch vụ, thanh toán và hóa đơn.
+SQLite không hỗ trợ Stored Procedure theo cú pháp MySQL. Những procedure được API sử dụng đã được chuyển thành logic Python trong `database.py`; 15 trigger nghiệp vụ (cùng 4 trigger adapter) và 10 view có phiên bản SQLite riêng. Các API hiện tại vẫn sử dụng chung luồng nghiệp vụ đặt phòng, snapshot giá từng đêm, phụ thu mùa cao điểm, dịch vụ, thanh toán và hóa đơn.
 
 ## Cấu hình tùy chọn và thanh toán QR / SePay
 
@@ -61,7 +64,7 @@ Thay `VCB`, `SO_TAI_KHOAN_THAT` và `TEN_CHU_TAI_KHOAN` bằng thông tin đúng
 
 ## Lưu ý về file SQL MySQL cũ
 
-Các script SQL của phiên bản MySQL trước đây được lưu trong `docs/mysql_legacy/` để tham khảo. Chúng không được ứng dụng nạp hoặc thực thi. **Không cần MySQL Server và không chạy các script này để khởi động project.** Database đang chạy được tạo tự động từ `sqlite_database/`.
+File `hotel_management_8_tables.sql` là script MySQL 8.0 mới, được đồng bộ theo 8 bảng ERD và dùng khi cần tạo database MySQL bằng Workbench. Các script cũ trong `docs/mysql_legacy/` chỉ để tham khảo vì có cấu trúc nhiều bảng hơn và không còn là bản chuẩn. Ứng dụng GUI hiện tại vẫn chạy bằng SQLite; **không cần MySQL Server và không chạy SQL MySQL để khởi động project**. Database chạy thực tế được tạo từ `sqlite_database/`. Script MySQL xóa các bảng/view có tên chuẩn trong `hotel_management_erd` trước khi tạo lại, vì vậy hãy sao lưu database trước khi chạy nếu đang có dữ liệu cần giữ.
 
 ## An toàn khi đẩy lên GitHub
 
