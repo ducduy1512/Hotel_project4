@@ -96,42 +96,27 @@ END;
 CREATE TRIGGER IF NOT EXISTS trg_muacaodiem_bi_validate
 BEFORE INSERT ON muacaodiem
 BEGIN
-  SELECT CASE WHEN NEW.den_ngay < NEW.tu_ngay THEN RAISE(ABORT,'Khoang ngay mua cao diem khong hop le') END;
+  SELECT CASE WHEN NEW.den_ngay < NEW.tu_ngay
+    THEN RAISE(ABORT,'Khoang ngay mua cao diem khong hop le') END;
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM phong WHERE id=NEW.phong_id)
+    THEN RAISE(ABORT,'Phong ap dung mua cao diem khong ton tai') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM muacaodiem m
+    WHERE m.phong_id=NEW.phong_id
+      AND NEW.tu_ngay<=m.den_ngay AND NEW.den_ngay>=m.tu_ngay)
+    THEN RAISE(ABORT,'Phong da co mua cao diem trung ngay') END;
 END;
+
 CREATE TRIGGER IF NOT EXISTS trg_muacaodiem_bu_validate
 BEFORE UPDATE ON muacaodiem
 BEGIN
-  SELECT CASE WHEN NEW.den_ngay < NEW.tu_ngay THEN RAISE(ABORT,'Khoang ngay mua cao diem khong hop le') END;
+  SELECT CASE WHEN NEW.den_ngay < NEW.tu_ngay
+    THEN RAISE(ABORT,'Khoang ngay mua cao diem khong hop le') END;
   SELECT CASE WHEN EXISTS (
-    SELECT 1 FROM phong_muacaodiem a JOIN phong_muacaodiem b ON a.phong_id=b.phong_id
-    WHERE a.muacaodiem_id=OLD.id AND b.muacaodiem_id<>OLD.id
-      AND NEW.tu_ngay<= (SELECT den_ngay FROM muacaodiem WHERE id=b.muacaodiem_id)
-      AND NEW.den_ngay>= (SELECT tu_ngay FROM muacaodiem WHERE id=b.muacaodiem_id))
+    SELECT 1 FROM muacaodiem m
+    WHERE m.phong_id=NEW.phong_id AND m.id<>OLD.id
+      AND NEW.tu_ngay<=m.den_ngay AND NEW.den_ngay>=m.tu_ngay)
     THEN RAISE(ABORT,'Mua cao diem bi trung khoang ngay cua phong') END;
-END;
-CREATE TRIGGER IF NOT EXISTS trg_phong_muacaodiem_bi_validate
-BEFORE INSERT ON phong_muacaodiem
-BEGIN
-  SELECT CASE WHEN NEW.he_so_phu_thu NOT IN (0.10,0.20,0.25,0.30,0.35,0.40,0.50,0.60)
-    THEN RAISE(ABORT,'He so phu thu mua cao diem khong hop le') END;
-  SELECT CASE WHEN EXISTS (
-    SELECT 1 FROM phong_muacaodiem pm JOIN muacaodiem a ON a.id=pm.muacaodiem_id
-    JOIN muacaodiem b ON b.id=NEW.muacaodiem_id
-    WHERE pm.phong_id=NEW.phong_id AND a.id<>NEW.muacaodiem_id
-      AND b.tu_ngay<=a.den_ngay AND b.den_ngay>=a.tu_ngay)
-    THEN RAISE(ABORT,'Phong da co mua cao diem trung ngay') END;
-END;
-CREATE TRIGGER IF NOT EXISTS trg_phong_muacaodiem_bu_validate
-BEFORE UPDATE ON phong_muacaodiem
-BEGIN
-  SELECT CASE WHEN NEW.he_so_phu_thu NOT IN (0.10,0.20,0.25,0.30,0.35,0.40,0.50,0.60)
-    THEN RAISE(ABORT,'He so phu thu mua cao diem khong hop le') END;
-  SELECT CASE WHEN EXISTS (
-    SELECT 1 FROM phong_muacaodiem pm JOIN muacaodiem a ON a.id=pm.muacaodiem_id
-    JOIN muacaodiem b ON b.id=NEW.muacaodiem_id
-    WHERE pm.phong_id=NEW.phong_id AND NOT(pm.phong_id=OLD.phong_id AND pm.muacaodiem_id=OLD.muacaodiem_id)
-      AND b.tu_ngay<=a.den_ngay AND b.den_ngay>=a.tu_ngay)
-    THEN RAISE(ABORT,'Phong da co mua cao diem trung ngay') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_dichvu_bi_validate

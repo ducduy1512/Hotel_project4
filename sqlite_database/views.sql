@@ -168,7 +168,8 @@ LEFT JOIN (
                ELSE 0 END) AS doanh_thu_thuc_thu
     FROM pay py
     GROUP BY py.khach_id
-) ps ON ps.khach_id = k.id;
+) ps ON ps.khach_id = k.id
+WHERE COALESCE(k.role,'CUSTOMER') <> 'ADMIN';
 
 CREATE VIEW IF NOT EXISTS `v_thong_ke_mua_cao_diem` AS
 SELECT m.id AS mua_cao_diem_id,
@@ -178,10 +179,9 @@ SELECT m.id AS mua_cao_diem_id,
        m.tu_ngay,
        m.den_ngay,
        CAST(julianday(m.den_ngay) - julianday(m.tu_ngay) AS INTEGER) + 1 AS so_ngay_ap_dung,
-       pm.he_so_phu_thu AS he_so_gia,
+       m.he_so_gia AS he_so_gia,
        lp.gia_co_ban,
-       ROUND(lp.gia_co_ban * pm.he_so_phu_thu, 2) AS phu_phi_mua_cao_diem_moi_dem
+       ROUND(lp.gia_co_ban * m.he_so_gia, 2) AS phu_phi_mua_cao_diem_moi_dem
 FROM muacaodiem m
-JOIN phong_muacaodiem pm ON pm.muacaodiem_id = m.id
-JOIN phong p ON p.id = pm.phong_id
+JOIN phong p ON p.id = m.phong_id
 JOIN loaiphong lp ON lp.id = p.loai_phong_id;
