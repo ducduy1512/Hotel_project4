@@ -84,6 +84,7 @@ CREATE TABLE muacaodiem (
 
 CREATE TABLE booking (
   id INT NOT NULL AUTO_INCREMENT,
+  ngay_dat DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   phong_id INT NOT NULL,
   khach_id INT NOT NULL,
   ngay_nhan DATE NOT NULL,
@@ -151,6 +152,7 @@ CREATE TABLE pay (
   UNIQUE KEY uq_pay_payment_code (payment_code),
   UNIQUE KEY uq_pay_sepay_transaction (sepay_transaction_id),
   KEY idx_pay_booking (booking_id), KEY idx_pay_customer (khach_id),
+  KEY idx_pay_payment_date (ngay_thanh_toan),
   CONSTRAINT fk_pay_booking FOREIGN KEY (booking_id)
     REFERENCES booking(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_pay_khach FOREIGN KEY (khach_id)
@@ -512,13 +514,13 @@ SELECT p.id AS phong_id,p.so_phong,lp.id AS loai_phong_id,lp.ten AS loai_phong,
 FROM phong p JOIN loaiphong lp ON lp.id=p.loai_phong_id;
 
 CREATE VIEW v_chi_tiet_booking AS
-SELECT b.id AS booking_id,b.trang_thai AS trang_thai_booking,b.ngay_nhan,b.ngay_tra,
+SELECT b.id AS booking_id,b.trang_thai AS trang_thai_booking,b.ngay_dat,b.ngay_nhan,b.ngay_tra,
        DATEDIFF(b.ngay_tra,b.ngay_nhan) AS so_dem,k.id AS khach_id,k.ho_ten,k.cccd,k.sdt,
        p.id AS phong_id,p.so_phong,lp.ten AS loai_phong,lp.gia_co_ban,
        b.tien_phong_du_kien,b.tien_phu_phi_mua_cao_diem,
        COALESCE((SELECT SUM(d.don_gia*d.so_luong) FROM dichvu d WHERE d.booking_id=b.id),0) AS tong_tien_dich_vu,
        COALESCE((SELECT SUM(h.tong_tien) FROM pay py JOIN hoadon h ON h.pay_id=py.id WHERE py.booking_id=b.id),0) AS tong_tien_hoa_don,
-       COALESCE((SELECT SUM(CASE WHEN py.status='THANH_CONG' THEN py.so_tien WHEN py.status='HOAN_TIEN' THEN -py.so_tien ELSE 0 END)
+       COALESCE((SELECT SUM(CASE WHEN py.status='THANH_CONG' THEN py.so_tien ELSE 0 END)
                  FROM pay py WHERE py.booking_id=b.id),0) AS tien_thuc_thu
 FROM booking b JOIN khach k ON k.id=b.khach_id JOIN phong p ON p.id=b.phong_id
 JOIN loaiphong lp ON lp.id=p.loai_phong_id;
@@ -551,7 +553,7 @@ CREATE VIEW v_doanh_thu_theo_thang AS
 SELECT YEAR(py.ngay_thanh_toan) AS nam,MONTH(py.ngay_thanh_toan) AS thang,
        SUM(CASE WHEN py.status='THANH_CONG' THEN py.so_tien ELSE 0 END) AS tong_thanh_toan_thanh_cong,
        SUM(CASE WHEN py.status='HOAN_TIEN' THEN py.so_tien ELSE 0 END) AS tong_tien_hoan,
-       SUM(CASE WHEN py.status='THANH_CONG' THEN py.so_tien WHEN py.status='HOAN_TIEN' THEN -py.so_tien ELSE 0 END) AS doanh_thu_thuc_thu,
+       SUM(CASE WHEN py.status='THANH_CONG' THEN py.so_tien ELSE 0 END) AS doanh_thu_thuc_thu,
        SUM(py.status='THANH_CONG') AS so_giao_dich_thanh_cong,
        SUM(py.status='HOAN_TIEN') AS so_giao_dich_hoan_tien
 FROM pay py GROUP BY YEAR(py.ngay_thanh_toan),MONTH(py.ngay_thanh_toan);
@@ -567,7 +569,7 @@ FROM khach k
 LEFT JOIN (SELECT b.khach_id,COUNT(*) AS tong_booking,SUM(b.trang_thai='HOAN_THANH') AS booking_hoan_thanh,
                   SUM(b.trang_thai='DA_HUY') AS booking_da_huy,MAX(b.ngay_nhan) AS lan_dat_gan_nhat
            FROM booking b GROUP BY b.khach_id) bs ON bs.khach_id=k.id
-LEFT JOIN (SELECT py.khach_id,SUM(CASE WHEN py.status='THANH_CONG' THEN py.so_tien WHEN py.status='HOAN_TIEN' THEN -py.so_tien ELSE 0 END) AS doanh_thu_thuc_thu
+LEFT JOIN (SELECT py.khach_id,SUM(CASE WHEN py.status='THANH_CONG' THEN py.so_tien ELSE 0 END) AS doanh_thu_thuc_thu
            FROM pay py GROUP BY py.khach_id) ps ON ps.khach_id=k.id
 WHERE k.role<>'ADMIN';
 
@@ -2098,7 +2100,6 @@ BEGIN
         COALESCE(SUM(
             CASE
                 WHEN status = 'THANH_CONG' THEN so_tien
-                WHEN status = 'HOAN_TIEN' THEN -so_tien
                 ELSE 0
             END
         ), 0) AS doanh_thu_thuc_thu,
@@ -2113,7 +2114,6 @@ BEGIN
         SUM(
             CASE
                 WHEN status = 'THANH_CONG' THEN so_tien
-                WHEN status = 'HOAN_TIEN' THEN -so_tien
                 ELSE 0
             END
         ) AS doanh_thu_thuc_thu,

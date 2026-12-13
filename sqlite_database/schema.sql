@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS muacaodiem (
 
 CREATE TABLE IF NOT EXISTS booking (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ngay_dat TEXT DEFAULT CURRENT_TIMESTAMP,
     phong_id INTEGER NOT NULL,
     khach_id INTEGER NOT NULL,
     ngay_nhan TEXT NOT NULL,
@@ -123,6 +124,7 @@ CREATE INDEX IF NOT EXISTS idx_dichvu_room ON dichvu(phong_id);
 CREATE INDEX IF NOT EXISTS idx_dichvu_booking ON dichvu(booking_id);
 CREATE INDEX IF NOT EXISTS idx_pay_booking ON pay(booking_id);
 CREATE INDEX IF NOT EXISTS idx_pay_customer ON pay(khach_id);
+CREATE INDEX IF NOT EXISTS idx_pay_payment_date ON pay(ngay_thanh_toan);
 
 -- Cac VIEW tuong thich la VIEW, khong phai bang vat ly.
 -- Ung dung cu co the tiep tuc doc cac ten cu trong khi du lieu chi nam trong 8 bang.

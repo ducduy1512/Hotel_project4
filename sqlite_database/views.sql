@@ -44,7 +44,6 @@ SELECT b.id AS booking_id,
        COALESCE((
            SELECT SUM(CASE
                WHEN py.status = 'THANH_CONG' THEN py.so_tien
-               WHEN py.status = 'HOAN_TIEN' THEN -py.so_tien
                ELSE 0 END)
            FROM pay py WHERE py.booking_id = b.id
        ), 0) AS tien_thuc_thu
@@ -127,7 +126,6 @@ SELECT CAST(strftime('%Y', py.ngay_thanh_toan) AS INTEGER) AS nam,
        SUM(CASE WHEN py.status = 'HOAN_TIEN' THEN py.so_tien ELSE 0 END) AS tong_tien_hoan,
        SUM(CASE
            WHEN py.status = 'THANH_CONG' THEN py.so_tien
-           WHEN py.status = 'HOAN_TIEN' THEN -py.so_tien
            ELSE 0 END) AS doanh_thu_thuc_thu,
        SUM(py.status = 'THANH_CONG') AS so_giao_dich_thanh_cong,
        SUM(py.status = 'HOAN_TIEN') AS so_giao_dich_hoan_tien
@@ -164,7 +162,6 @@ LEFT JOIN (
     SELECT py.khach_id,
            SUM(CASE
                WHEN py.status = 'THANH_CONG' THEN py.so_tien
-               WHEN py.status = 'HOAN_TIEN' THEN -py.so_tien
                ELSE 0 END) AS doanh_thu_thuc_thu
     FROM pay py
     GROUP BY py.khach_id
