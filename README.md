@@ -12,7 +12,7 @@ Phiên bản chạy của project dùng **SQLite nhúng trong Python**. Người
    pip install -r requirements.txt
    ```
 
-4. Trong PyCharm, mở `app.py` và bấm **Run**. Hoặc chạy trong Terminal:
+4. Trong PyCharm, mở `app.py` và bấm **Run** (khuyến nghị). Bạn cũng có thể mở `api/main.py` và bấm **Run**; file này đã hỗ trợ tự khởi động Uvicorn. Hoặc chạy trong Terminal:
 
    ```bash
    python app.py
@@ -69,3 +69,16 @@ File `hotel_management_8_tables.sql` là script MySQL 8.0 mới, được đồn
 ## An toàn khi đẩy lên GitHub
 
 Không commit `.env`, `data/*.db`, `data/*.db-wal`, `data/*.db-shm` hoặc `data/.auth_secret`. Các mục này đã được khai báo trong `.gitignore`. Nếu file database đã từng được commit trước đó, `.gitignore` không tự bỏ theo dõi; hãy chạy `git rm --cached data/hotel_management.db` (chỉ khi file đang được Git theo dõi), rồi commit thay đổi.
+
+## Cập nhật Customer Portal – hiển thị tiền dịch vụ trong Booking
+
+Màn hình **Booking của tôi** hiển thị thêm trường **Tiền dịch vụ** trên từng thẻ Booking. API `/api/customer/bookings` tính tổng dịch vụ theo từng Booking bằng `SUM(don_gia * so_luong)` với điều kiện `dichvu.booking_id = booking.id`. Các dịch vụ mặc định chỉ gắn với phòng (`booking_id IS NULL`) không bị cộng vào chi phí Booking nếu khách chưa chọn chúng. Không thay đổi schema, số lượng bảng, dữ liệu hiện có hoặc quy trình đặt phòng.
+
+Bố cục thẻ hiển thị bốn thông tin: thời gian lưu trú, tiền phòng, phụ phí mùa cao điểm và tiền dịch vụ. Lưới tự chuyển thành hai cột ở màn hình trung bình và một cột trên thiết bị nhỏ.
+
+Bài kiểm thử hồi quy: `tests/test_customer_booking_service_total.py` xác nhận Booking #1 hiển thị tổng tiền dịch vụ 180.000 đồng.
+
+
+## Báo cáo doanh thu Admin
+
+Báo cáo hiển thị chi tiết theo từng giao dịch Pay/hóa đơn: khách hàng, phòng, ngày tạo Booking, ngày nhận/trả phòng, ngày thanh toán, phương thức, tiền phòng, phụ phí mùa cao điểm, tiền dịch vụ và tổng hóa đơn. Bộ lọc áp dụng theo ngày thanh toán. Xem `ADMIN_REVENUE_REPORT_UPDATE.md` để biết cấu trúc và lưu ý khi nâng cấp database hiện có.

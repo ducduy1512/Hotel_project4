@@ -232,7 +232,183 @@ async function viewInvoice(id) {
   }
 }
 async function webhookList(){try{const d=await api('/api/payments/webhook-events');openModal('Nhật ký giao dịch QR / SePay',miniTable(d.events||[],[['id','ID'],['transaction_id','Transaction'],['payment_code','Mã thanh toán'],['transfer_amount','Số tiền'],['processing_result','Kết quả'],['received_at','Thời điểm']]));}catch(e){toast(e.message,'error');}}
-async function reportsPage(){const c=$('#content');const now=new Date(),from=new Date(now.getFullYear(),now.getMonth(),1);c.innerHTML=`<div class="page-heading"><div><div class="eyebrow">ANALYTICS</div><h1>Báo cáo doanh thu</h1><p>Thống kê giao dịch theo khoảng thời gian.</p></div></div><div class="panel"><form id="report-form" class="form-grid"><div class="field"><label>Từ ngày</label><input type="date" name="tu_ngay" value="${[from.getFullYear(),String(from.getMonth()+1).padStart(2,'0'),String(from.getDate()).padStart(2,'0')].join('-')}" required></div><div class="field"><label>Đến ngày</label><input type="date" name="den_ngay" value="${[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-')}" required></div><div class="full"><button class="btn btn-primary">Xem báo cáo</button></div></form></div><div id="report-results" style="margin-top:18px"></div>`;$('#report-form').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget));try{const r=await api(`/api/reports/revenue?tu_ngay=${d.tu_ngay}&den_ngay=${d.den_ngay}`);$('#report-results').innerHTML=`<div class="stats-grid"><div class="stat-card"><div class="stat-label">Doanh thu thực thu</div><div class="stat-value">${money(r.data?.[0]?.doanh_thu_thuc_thu??r.doanh_thu_thuc_thu??r.tong_doanh_thu??0)}</div></div><div class="stat-card"><div class="stat-label">Giao dịch thành công</div><div class="stat-value">${r.data?.[0]?.so_giao_dich_thanh_cong??r.so_giao_dich_thanh_cong??0}</div></div><div class="stat-card"><div class="stat-label">Tổng tiền hoàn</div><div class="stat-value">${money(r.data?.[0]?.tong_tien_hoan??r.tong_tien_hoan??0)}</div></div><div class="stat-card"><div class="stat-label">Số giao dịch hoàn</div><div class="stat-value">${r.data?.[0]?.so_giao_dich_hoan_tien??r.so_giao_dich_hoan_tien??0}</div></div></div><div class="panel"><h3 class="panel-title">Chi tiết báo cáo</h3><pre style="white-space:pre-wrap;font:12px/1.6 monospace;color:#506477">${esc(JSON.stringify(r,null,2))}</pre></div>`;}catch(x){toast(x.message,'error');}};$('#report-form').requestSubmit();}
+function reportDateText(value, withTime = false) {
+  if (!value) return 'Chưa lưu';
+  const normalized = String(value).replace('T', ' ');
+  return withTime ? normalized.slice(0, 19) : normalized.slice(0, 10);
+}
+
+function reportPaymentMethod(value) {
+  return ({
+    TIEN_MAT: 'Tiền mặt',
+    CHUYEN_KHOAN: 'Chuyển khoản',
+    THE: 'Thẻ'
+  })[value] || value || '—';
+}
+
+function revenueDetailRows(rows) {
+  return rows.map(row => `
+    <tr>
+      <td><b>Booking #${esc(row.booking_id)}</b><div class="muted" style="font-size:10px">HĐ #${esc(row.hoa_don_id || '—')} · Pay #${esc(row.pay_id)}</div></td>
+      <td>${esc(row.ten_khach_hang || '—')}</td>
+      <td>${esc(row.so_phong || '—')}</td>
+      <td>${esc(reportDateText(row.ngay_dat))}</td>
+      <td>${esc(reportDateText(row.ngay_nhan))}</td>
+      <td>${esc(reportDateText(row.ngay_thanh_toan, true))}</td>
+      <td>${esc(reportDateText(row.ngay_tra))}</td>
+      <td>${esc(reportPaymentMethod(row.phuong_thuc_thanh_toan))}</td>
+      <td>${money(row.tien_phong)}</td>
+      <td>${money(row.tien_phu_phi_mua_cao_diem)}</td>
+      <td>${money(row.tien_dich_vu)}</td>
+      <td><b>${money(row.tong_tien)}</b></td>
+      <td>${badge(row.trang_thai_thanh_toan)}</td>
+    </tr>`).join('');
+}
+
+async function reportsPage() {
+  const c = $('#content');
+  const now = new Date();
+  const from = new Date(now.getFullYear(), now.getMonth(), 1);
+  const isoDate = value => [
+    value.getFullYear(),
+    String(value.getMonth() + 1).padStart(2, '0'),
+    String(value.getDate()).padStart(2, '0')
+  ].join('-');
+
+  c.innerHTML = `
+    <div class="page-heading">
+      <div>
+        <div class="eyebrow">ANALYTICS</div>
+        <h1>Báo cáo doanh thu</h1>
+        <p>Tra cứu giao dịch và đối chiếu chi tiết từng hóa đơn theo ngày thanh toán.</p>
+      </div>
+    </div>
+    <div class="panel">
+      <form id="report-form" class="form-grid">
+        <div class="field">
+          <label>Từ ngày thanh toán</label>
+          <input type="date" name="tu_ngay" value="${isoDate(from)}" required>
+        </div>
+        <div class="field">
+          <label>Đến ngày thanh toán</label>
+          <input type="date" name="den_ngay" value="${isoDate(now)}" required>
+        </div>
+        <div class="field revenue-booking-filter">
+          <label for="revenue-booking-search">Tìm kiếm theo số Booking</label>
+          <label class="report-booking-search" for="revenue-booking-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <circle cx="10.8" cy="10.8" r="6.8"></circle>
+              <path d="m16 16 5 5"></path>
+            </svg>
+            <input id="revenue-booking-search" type="search" inputmode="numeric"
+                   autocomplete="off" placeholder="Nhập số Booking..."
+                   aria-label="Tìm kiếm theo số Booking">
+          </label>
+          <small>Lọc bảng chi tiết sau khi xem báo cáo.</small>
+        </div>
+        <div class="full">
+          <button class="btn btn-primary">Xem báo cáo</button>
+        </div>
+      </form>
+    </div>
+    <div id="report-results" style="margin-top:18px"></div>`;
+
+  $('#report-form').onsubmit = async event => {
+    event.preventDefault();
+    const filters = Object.fromEntries(new FormData(event.currentTarget));
+    const results = $('#report-results');
+    results.innerHTML = '<div class="loading-line">Đang tổng hợp dữ liệu doanh thu…</div>';
+
+    try {
+      const report = await api(
+        `/api/reports/revenue?tu_ngay=${encodeURIComponent(filters.tu_ngay)}&den_ngay=${encodeURIComponent(filters.den_ngay)}`
+      );
+      const summary = report.data?.[0] || {};
+      const details = Array.isArray(report.details) ? report.details : [];
+
+      const detailTable = `
+        <div class="table-panel">
+          <div class="panel-head revenue-report-head" style="padding:18px 18px 12px">
+            <div>
+              <h3 class="panel-title" style="margin-bottom:4px">Chi tiết doanh thu theo hóa đơn</h3>
+              <div id="revenue-detail-count" class="muted" style="font-size:12px">${details.length} giao dịch trong khoảng thời gian đã chọn</div>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="revenue-detail-table">
+              <thead><tr>
+                <th>Booking</th>
+                <th>Khách hàng</th>
+                <th>Phòng</th>
+                <th>Ngày đặt</th>
+                <th>Ngày nhận phòng</th>
+                <th>Ngày thanh toán</th>
+                <th>Ngày trả phòng</th>
+                <th>Phương thức</th>
+                <th>Tiền phòng</th>
+                <th>Phụ phí mùa cao điểm</th>
+                <th>Tiền dịch vụ</th>
+                <th>Tổng hóa đơn</th>
+                <th>Trạng thái</th>
+              </tr></thead>
+              <tbody id="revenue-detail-body">
+                ${revenueDetailRows(details) || '<tr><td colspan="13" class="revenue-empty-row">Không có giao dịch thanh toán trong khoảng ngày đã chọn.</td></tr>'}
+              </tbody>
+              <tfoot><tr>
+                <td colspan="11" style="text-align:right;font-weight:800">Tổng giá trị hóa đơn trong kết quả tìm kiếm</td>
+                <td colspan="2" id="revenue-detail-total" style="font-weight:800">${money(details.reduce((sum, row) => sum + Number(row.tong_tien || 0), 0))}</td>
+              </tr></tfoot>
+            </table>
+          </div>
+        </div>`;
+
+      results.innerHTML = `
+        <div class="stats-grid">
+          <div class="stat-card"><div class="stat-label">Doanh thu thực thu</div><div class="stat-value">${money(summary.doanh_thu_thuc_thu ?? 0)}</div></div>
+          <div class="stat-card"><div class="stat-label">Giao dịch thành công</div><div class="stat-value">${esc(summary.so_giao_dich_thanh_cong ?? 0)}</div></div>
+          <div class="stat-card"><div class="stat-label">Tổng tiền hoàn</div><div class="stat-value">${money(summary.tong_tien_hoan ?? 0)}</div></div>
+          <div class="stat-card"><div class="stat-label">Số giao dịch hoàn</div><div class="stat-value">${esc(summary.so_giao_dich_hoan_tien ?? 0)}</div></div>
+        </div>
+        ${detailTable}
+        <div class="panel report-json-panel">
+          <details>
+            <summary>Dữ liệu kỹ thuật (JSON API) – mở để xem code trả về</summary>
+            <pre>${esc(JSON.stringify(report, null, 2))}</pre>
+          </details>
+        </div>`;
+
+      // Bộ lọc chỉ thu hẹp bảng chi tiết; các thẻ tổng quan vẫn phản ánh toàn bộ khoảng ngày.
+      const bookingSearch = $('#revenue-booking-search');
+      const detailBody = $('#revenue-detail-body');
+      const detailCount = $('#revenue-detail-count');
+      const detailTotal = $('#revenue-detail-total');
+
+      if (bookingSearch) bookingSearch.oninput = () => {
+        const rawQuery = bookingSearch.value.trim().toLowerCase();
+        const query = rawQuery.replace(/^booking\s*#?/i, '').replace(/^#/, '').trim();
+        const filtered = query
+          ? details.filter(row => String(row.booking_id ?? '').toLowerCase().includes(query))
+          : details;
+
+        detailBody.innerHTML = revenueDetailRows(filtered)
+          || `<tr><td colspan="13" class="revenue-empty-row">${details.length
+            ? 'Không tìm thấy Booking phù hợp với số bạn nhập.'
+            : 'Không có giao dịch thanh toán trong khoảng ngày đã chọn.'}</td></tr>`;
+        detailCount.textContent = query
+          ? `${filtered.length} / ${details.length} giao dịch khớp số Booking`
+          : `${details.length} giao dịch trong khoảng thời gian đã chọn`;
+        detailTotal.textContent = money(
+          filtered.reduce((sum, row) => sum + Number(row.tong_tien || 0), 0)
+        );
+      };
+    } catch (error) {
+      results.innerHTML = `<div class="empty panel">Không thể tải báo cáo: ${esc(error.message)}</div>`;
+      toast(error.message, 'error');
+    }
+  };
+
+  $('#report-form').requestSubmit();
+}
 
 function peakRateText(record){
  let nights=record?.chi_tiet_mua_cao_diem||[];
@@ -828,7 +1004,7 @@ async function chooseCustomerRoom(roomId,dates){
   };
  }catch(e){toast(e.message,'error');}
 }
-async function myBookings(){const c=$('#content');c.innerHTML=`<div class="page-heading"><div><div class="eyebrow">MY RESERVATIONS</div><h1>Booking của tôi</h1><p>Theo dõi trạng thái đặt phòng và yêu cầu thanh toán.</p></div><button class="btn btn-primary" id="find-room">＋ Đặt phòng mới</button></div><div id="my-bookings" class="loading-line">Đang tải…</div>`;$('#find-room').onclick=()=>go('customer-home');try{const r=await api('/api/customer/bookings');const rows=r.bookings||[];$('#my-bookings').innerHTML=rows.length?`<div class="grid">${rows.map(b=>`<article class="panel"><div class="panel-head"><div><div class="eyebrow">BOOKING #${b.booking_id}</div><h3 class="panel-title">Phòng ${esc(b.so_phong)} · ${esc(b.loai_phong)}</h3></div>${badge(b.trang_thai)}</div><div class="grid three-col"><div><small class="muted">Thời gian lưu trú</small><p><b>${dateText(b.ngay_nhan)} → ${dateText(b.ngay_tra)}</b></p></div><div><small class="muted">Tiền phòng</small><p><b>${money(b.tien_phong_du_kien)}</b></p></div><div><small class="muted">Phụ phí mùa cao điểm</small><p><b>${money(b.tien_phu_phi_mua_cao_diem)}</b></p></div></div><div class="actions" style="margin-top:12px">${['DA_XAC_NHAN','DANG_O','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-primary btn-sm" data-pay-booking="${b.booking_id}">Thanh toán / Hóa đơn</button>`:''}${!['DA_HUY','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-danger btn-sm" data-cancel-booking="${b.booking_id}">Hủy Booking</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty panel">Bạn chưa có Booking nào. Hãy tìm phòng để bắt đầu.</div>';$$('[data-pay-booking]').forEach(b=>b.onclick=()=>customerPay(Number(b.dataset.payBooking)));$$('[data-cancel-booking]').forEach(b=>b.onclick=()=>cancelCustomerBooking(Number(b.dataset.cancelBooking)));}catch(e){$('#my-bookings').innerHTML=`<div class="empty">${esc(e.message)}</div>`;}}
+async function myBookings(){const c=$('#content');c.innerHTML=`<div class="page-heading"><div><div class="eyebrow">MY RESERVATIONS</div><h1>Booking của tôi</h1><p>Theo dõi trạng thái đặt phòng và yêu cầu thanh toán.</p></div><button class="btn btn-primary" id="find-room">＋ Đặt phòng mới</button></div><div id="my-bookings" class="loading-line">Đang tải…</div>`;$('#find-room').onclick=()=>go('customer-home');try{const r=await api('/api/customer/bookings');const rows=r.bookings||[];$('#my-bookings').innerHTML=rows.length?`<div class="grid">${rows.map(b=>`<article class="panel"><div class="panel-head"><div><div class="eyebrow">BOOKING #${b.booking_id}</div><h3 class="panel-title">Phòng ${esc(b.so_phong)} · ${esc(b.loai_phong)}</h3></div>${badge(b.trang_thai)}</div><div class="grid booking-cost-grid"><div><small class="muted">Thời gian lưu trú</small><p><b>${dateText(b.ngay_nhan)} → ${dateText(b.ngay_tra)}</b></p></div><div><small class="muted">Tiền phòng</small><p><b>${money(b.tien_phong_du_kien)}</b></p></div><div><small class="muted">Phụ phí mùa cao điểm</small><p><b>${money(b.tien_phu_phi_mua_cao_diem)}</b></p></div><div><small class="muted">Tiền dịch vụ</small><p><b>${money(b.tong_tien_dich_vu??0)}</b></p></div></div><div class="actions" style="margin-top:12px">${['DA_XAC_NHAN','DANG_O','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-primary btn-sm" data-pay-booking="${b.booking_id}">Thanh toán / Hóa đơn</button>`:''}${!['DA_HUY','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-danger btn-sm" data-cancel-booking="${b.booking_id}">Hủy Booking</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty panel">Bạn chưa có Booking nào. Hãy tìm phòng để bắt đầu.</div>';$$('[data-pay-booking]').forEach(b=>b.onclick=()=>customerPay(Number(b.dataset.payBooking)));$$('[data-cancel-booking]').forEach(b=>b.onclick=()=>cancelCustomerBooking(Number(b.dataset.cancelBooking)));}catch(e){$('#my-bookings').innerHTML=`<div class="empty">${esc(e.message)}</div>`;}}
 async function cancelCustomerBooking(id){if(!confirm(`Bạn muốn hủy Booking #${id}?`))return;try{await api(`/api/customer/bookings/${id}/cancel`,{method:'POST',body:'{}'});toast('Đã gửi yêu cầu hủy Booking.');myBookings();}catch(e){toast(e.message,'error');}}
 async function customerPay(id){
  let qrAvailable=false,qrMessage='Thanh toán QR chưa được cấu hình tài khoản nhận tiền.';
