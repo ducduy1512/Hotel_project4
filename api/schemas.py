@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # =========================================================
@@ -223,8 +223,7 @@ class PeakSeasonBulkCreate(BaseModel):
 # =========================================================
 
 class RegisterRequest(BaseModel):
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
     username: str = Field(min_length=3, max_length=50)
     full_name: str = Field(min_length=2, max_length=100)

@@ -1,3 +1,16 @@
+"""FastAPI application for Hotel Management.
+
+Can be launched via app.py (recommended) or directly from PyCharm.
+"""
+import os
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+project_root_text = str(PROJECT_ROOT)
+if project_root_text not in sys.path:
+    sys.path.insert(0, project_root_text)
+
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -131,3 +144,17 @@ def database_health_check(db=Depends(get_db)):
     finally:
         if cursor is not None:
             cursor.close()
+
+
+if __name__ == "__main__":
+    # Support the Run button when this file itself is selected in PyCharm.
+    # app.py remains the recommended project entry point.
+    import uvicorn
+
+    uvicorn.run(
+        app,
+        host=os.getenv("HOTEL_HOST", "127.0.0.1"),
+        port=int(os.getenv("HOTEL_PORT", "8000")),
+        reload=False,
+        log_level="info",
+    )

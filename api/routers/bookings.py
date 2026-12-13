@@ -49,6 +49,7 @@ def booking_select_sql(where_clause: str = "") -> str:
             p.so_phong,
             b.khach_id,
             k.ho_ten,
+            b.ngay_dat,
             b.ngay_nhan,
             b.ngay_tra,
             b.trang_thai,

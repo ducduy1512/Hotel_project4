@@ -497,6 +497,8 @@ def my_bookings(current_user=Depends(require_customer), db=Depends(get_db)):
                       b.trang_thai, b.tien_phong_du_kien, b.tien_phu_phi_mua_cao_diem,
                       b.ap_dung_mua_cao_diem, b.chi_tiet_mua_cao_diem,
                       (SELECT COUNT(*) FROM dichvu d WHERE d.booking_id=b.id) AS so_dich_vu,
+                      COALESCE((SELECT SUM(d.don_gia * d.so_luong)
+                                FROM dichvu d WHERE d.booking_id=b.id), 0) AS tong_tien_dich_vu,
                       (SELECT COALESCE(SUM(py.so_tien),0) FROM pay py WHERE py.booking_id=b.id AND py.status='THANH_CONG') AS da_thanh_toan
                FROM booking b
                JOIN phong p ON p.id=b.phong_id

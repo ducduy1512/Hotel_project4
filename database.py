@@ -34,6 +34,29 @@ def _read_sql(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _ensure_runtime_columns(conn: sqlite3.Connection) -> None:
+    """Apply additive, data-preserving column upgrades to existing databases."""
+    booking_columns = {row[1] for row in conn.execute("PRAGMA table_info(booking)")}
+    if "ngay_dat" not in booking_columns:
+        # Existing historical rows remain NULL because their actual creation
+        # timestamps were never stored; new Booking writes set CURRENT_TIMESTAMP.
+        conn.execute("ALTER TABLE booking ADD COLUMN ngay_dat TEXT")
+    table_names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "pay" in table_names:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_pay_payment_date ON pay(ngay_thanh_toan)")
+    conn.commit()
+
+
+def _refresh_reporting_views(conn: sqlite3.Connection) -> None:
+    """Rebuild reporting views whose business formulas may change between releases."""
+    conn.executescript("""
+        DROP VIEW IF EXISTS v_chi_tiet_booking;
+        DROP VIEW IF EXISTS v_doanh_thu_theo_thang;
+        DROP VIEW IF EXISTS v_thong_tin_khach_hang;
+    """)
+    conn.executescript(_read_sql(SQLITE_DIR / "views.sql"))
+
+
 def initialize_database() -> None:
     """Create and seed the local DB once; never overwrite an existing DB."""
     key = str(DB_PATH.resolve())
@@ -75,12 +98,20 @@ def initialize_database() -> None:
                     f"Database {DB_PATH} chưa khởi tạo đầy đủ (thiếu: {', '.join(missing)}). "
                     "Hãy sao lưu file rồi khởi tạo lại database."
                 )
+            upgrade_conn = sqlite3.connect(DB_PATH, timeout=30)
+            try:
+                _ensure_runtime_columns(upgrade_conn)
+                _refresh_reporting_views(upgrade_conn)
+                upgrade_conn.commit()
+            finally:
+                upgrade_conn.close()
             _initialized_path.add(key)
             return
         conn = sqlite3.connect(DB_PATH, timeout=30)
         try:
             conn.execute("PRAGMA foreign_keys=ON")
             conn.executescript(_read_sql(SQLITE_DIR / "schema.sql"))
+            _ensure_runtime_columns(conn)
             # Import historical booking/payment rows before enabling FK checks;
             # the dump's insert sequence is not dependency ordered. Validate the
             # complete dataset immediately after all rows have been restored.
@@ -376,9 +407,9 @@ def _create_booking(conn, room_id, customer_id, checkin, checkout, selected_serv
     if conflict:
         _raise("Phong da duoc dat trong khoang thoi gian nay")
     room_total, surcharge, applied, detail = _season_snapshot(conn, room_id, checkin, checkout)
-    cur = conn.raw.execute("""INSERT INTO booking(phong_id,khach_id,ngay_nhan,ngay_tra,trang_thai,
+    cur = conn.raw.execute("""INSERT INTO booking(ngay_dat,phong_id,khach_id,ngay_nhan,ngay_tra,trang_thai,
         tien_phong_du_kien,tien_phu_phi_mua_cao_diem,ap_dung_mua_cao_diem,chi_tiet_mua_cao_diem)
-        VALUES(?,?,?,?,?,?,?,?,?)""", (room_id, customer_id, str(checkin), str(checkout),
+        VALUES(CURRENT_TIMESTAMP,?,?,?,?,?,?,?,?,?)""", (room_id, customer_id, str(checkin), str(checkout),
         "CHO_XAC_NHAN", room_total, surcharge, applied, detail))
     booking_id = cur.lastrowid
     # SQLite after-insert trigger copies free default services. Customer booking
@@ -423,20 +454,37 @@ def _create_invoice_payment(conn, booking_id, method):
     existing = _one(conn, "SELECT id FROM pay WHERE booking_id=? AND status IN ('CHO_THANH_TOAN','THANH_CONG')", (booking_id,))
     if existing:
         _raise("Booking da co giao dich dang cho hoac thanh toan thanh cong")
-    room_total = float(booking["tien_phong_du_kien"] or 0)
-    peak_total = float(booking["tien_phu_phi_mua_cao_diem"] or 0)
-    service_total = float(_one(conn,"SELECT COALESCE(SUM(don_gia*so_luong),0) AS total FROM dichvu WHERE booking_id=?",(booking_id,))["total"] or 0)
-    total = room_total + peak_total + service_total
+    # Keep all monetary arithmetic in Decimal; convert only at the SQLite binding/API boundary.
+    money_quantum = Decimal("0.01")
+    room_total = Decimal(str(booking["tien_phong_du_kien"] or 0)).quantize(
+        money_quantum, rounding=ROUND_HALF_UP
+    )
+    peak_total = Decimal(str(booking["tien_phu_phi_mua_cao_diem"] or 0)).quantize(
+        money_quantum, rounding=ROUND_HALF_UP
+    )
+    service_raw = _one(
+        conn,
+        "SELECT COALESCE(SUM(don_gia*so_luong),0) AS total FROM dichvu WHERE booking_id=?",
+        (booking_id,),
+    )["total"] or 0
+    service_total = Decimal(str(service_raw)).quantize(money_quantum, rounding=ROUND_HALF_UP)
+    total = (room_total + peak_total + service_total).quantize(
+        money_quantum, rounding=ROUND_HALF_UP
+    )
+    room_db, peak_db, service_db, total_db = map(
+        float, (room_total, peak_total, service_total, total)
+    )
     paycur = conn.raw.execute("""INSERT INTO pay(booking_id,khach_id,so_tien,ngay_thanh_toan,method,status,
         tien_phong_ap_dung,tien_phu_phi_mua_cao_diem,ap_dung_mua_cao_diem,chi_tiet_mua_cao_diem)
         VALUES(?,?,?,CURRENT_TIMESTAMP,?,'CHO_THANH_TOAN',?,?,?,?)""",
-        (booking_id,booking["khach_id"],total,method,room_total,peak_total,booking["ap_dung_mua_cao_diem"],booking["chi_tiet_mua_cao_diem"]))
+        (booking_id,booking["khach_id"],total_db,method,room_db,peak_db,
+         booking["ap_dung_mua_cao_diem"],booking["chi_tiet_mua_cao_diem"]))
     pay_id = paycur.lastrowid
     invcur = conn.raw.execute("""INSERT INTO hoadon(pay_id,tien_phong,tien_phu_phi_mua_cao_diem,tien_dich_vu,tong_tien)
-        VALUES(?,?,?,?,?)""",(pay_id,room_total,peak_total,service_total,total))
+        VALUES(?,?,?,?,?)""",(pay_id,room_db,peak_db,service_db,total_db))
     return pay_id, invcur.lastrowid, {"booking_id":booking_id,"khach_id":booking["khach_id"],"pay_id":pay_id,
-        "tien_phong":room_total,"tien_phu_phi_mua_cao_diem":peak_total,"tien_dich_vu":service_total,
-        "tong_tien":total,"phuong_thuc":method,"trang_thai_thanh_toan":"CHO_THANH_TOAN"}
+        "tien_phong":room_db,"tien_phu_phi_mua_cao_diem":peak_db,"tien_dich_vu":service_db,
+        "tong_tien":total_db,"phuong_thuc":method,"trang_thai_thanh_toan":"CHO_THANH_TOAN"}
 
 
 def _call_procedure(conn, name, args, dictionary):
@@ -520,12 +568,12 @@ def _call_procedure(conn, name, args, dictionary):
             result_sets=[_rows(conn,"""SELECT ? AS tu_ngay,? AS den_ngay,
                 COALESCE(SUM(CASE WHEN status='THANH_CONG' THEN so_tien ELSE 0 END),0) AS tong_tien_thanh_cong,
                 COALESCE(SUM(CASE WHEN status='HOAN_TIEN' THEN so_tien ELSE 0 END),0) AS tong_tien_hoan,
-                COALESCE(SUM(CASE WHEN status='THANH_CONG' THEN so_tien WHEN status='HOAN_TIEN' THEN -so_tien ELSE 0 END),0) AS doanh_thu_thuc_thu,
+                COALESCE(SUM(CASE WHEN status='THANH_CONG' THEN so_tien ELSE 0 END),0) AS doanh_thu_thuc_thu,
                 COALESCE(SUM(status='THANH_CONG'),0) AS so_giao_dich_thanh_cong,
                 COALESCE(SUM(status='HOAN_TIEN'),0) AS so_giao_dich_hoan_tien FROM pay
                 WHERE ngay_thanh_toan>=? AND ngay_thanh_toan<date(?,'+1 day')""",(str(start),str(end),str(start),str(end))),
                 _rows(conn,"""SELECT method AS phuong_thuc_thanh_toan,
-                SUM(CASE WHEN status='THANH_CONG' THEN so_tien WHEN status='HOAN_TIEN' THEN -so_tien ELSE 0 END) AS doanh_thu_thuc_thu,
+                SUM(CASE WHEN status='THANH_CONG' THEN so_tien ELSE 0 END) AS doanh_thu_thuc_thu,
                 COALESCE(SUM(status='THANH_CONG'),0) AS so_giao_dich_thanh_cong FROM pay
                 WHERE ngay_thanh_toan>=? AND ngay_thanh_toan<date(?,'+1 day') GROUP BY method ORDER BY doanh_thu_thuc_thu DESC""",(str(start),str(end))),
                 _rows(conn,"SELECT COUNT(*) AS so_booking_hoan_thanh FROM booking WHERE trang_thai='HOAN_THANH' AND ngay_tra>=? AND ngay_tra<date(?,'+1 day')",(str(start),str(end)))]
