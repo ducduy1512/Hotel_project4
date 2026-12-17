@@ -120,17 +120,36 @@ JOIN khach k ON k.id = b.khach_id
 JOIN phong p ON p.id = b.phong_id;
 
 CREATE VIEW IF NOT EXISTS `v_doanh_thu_theo_thang` AS
-SELECT CAST(strftime('%Y', py.ngay_thanh_toan) AS INTEGER) AS nam,
-       CAST(strftime('%m', py.ngay_thanh_toan) AS INTEGER) AS thang,
-       SUM(CASE WHEN py.status = 'THANH_CONG' THEN py.so_tien ELSE 0 END) AS tong_thanh_toan_thanh_cong,
-       SUM(CASE WHEN py.status = 'HOAN_TIEN' THEN py.so_tien ELSE 0 END) AS tong_tien_hoan,
-       SUM(CASE
-           WHEN py.status = 'THANH_CONG' THEN py.so_tien
-           ELSE 0 END) AS doanh_thu_thuc_thu,
-       SUM(py.status = 'THANH_CONG') AS so_giao_dich_thanh_cong,
-       SUM(py.status = 'HOAN_TIEN') AS so_giao_dich_hoan_tien
-FROM pay py
-GROUP BY CAST(strftime('%Y', py.ngay_thanh_toan) AS INTEGER), CAST(strftime('%m', py.ngay_thanh_toan) AS INTEGER);
+SELECT nam, thang,
+       SUM(tong_tien_thanh_cong) AS tong_thanh_toan_thanh_cong,
+       SUM(tong_tien_hoan) AS tong_tien_hoan,
+       SUM(tong_tien_thanh_cong) - SUM(tong_tien_hoan) AS doanh_thu_thuc_thu,
+       SUM(so_giao_dich_thanh_cong) AS so_giao_dich_thanh_cong,
+       SUM(so_giao_dich_hoan_tien) AS so_giao_dich_hoan_tien
+FROM (
+    SELECT CAST(strftime('%Y', py.ngay_thanh_toan) AS INTEGER) AS nam,
+           CAST(strftime('%m', py.ngay_thanh_toan) AS INTEGER) AS thang,
+           SUM(py.so_tien) AS tong_tien_thanh_cong,
+           0 AS tong_tien_hoan,
+           COUNT(*) AS so_giao_dich_thanh_cong,
+           0 AS so_giao_dich_hoan_tien
+    FROM pay py
+    WHERE py.status IN ('THANH_CONG','HOAN_TIEN')
+    GROUP BY CAST(strftime('%Y', py.ngay_thanh_toan) AS INTEGER),
+             CAST(strftime('%m', py.ngay_thanh_toan) AS INTEGER)
+    UNION ALL
+    SELECT CAST(strftime('%Y', py.ngay_hoan_tien) AS INTEGER) AS nam,
+           CAST(strftime('%m', py.ngay_hoan_tien) AS INTEGER) AS thang,
+           0 AS tong_tien_thanh_cong,
+           SUM(py.so_tien) AS tong_tien_hoan,
+           0 AS so_giao_dich_thanh_cong,
+           COUNT(*) AS so_giao_dich_hoan_tien
+    FROM pay py
+    WHERE py.status='HOAN_TIEN' AND py.ngay_hoan_tien IS NOT NULL
+    GROUP BY CAST(strftime('%Y', py.ngay_hoan_tien) AS INTEGER),
+             CAST(strftime('%m', py.ngay_hoan_tien) AS INTEGER)
+) AS cash_movements
+GROUP BY nam, thang;
 
 CREATE VIEW IF NOT EXISTS `v_thong_ke_trang_thai_booking` AS
 SELECT b.trang_thai,

@@ -1,5 +1,6 @@
 -- HOTEL MANAGEMENT: 8 TABLES THEO ERD
--- MySQL 8.0+. This script rebuilds the schema and loads the active project data.
+-- MySQL 8.0.16+. This script rebuilds the schema and loads the active project data.
+-- Requires CHECK constraint enforcement and generated-column indexes (8.0.16+).
 -- WARNING: it drops existing known views/tables in hotel_management_erd; back up first.
 -- Support data is merged into KHACH (login), PAY (QR/SePay metadata), and
 -- webhook audit is stored outside SQL as data/sepay_webhook_events.json.
@@ -137,6 +138,11 @@ CREATE TABLE pay (
   so_tien DECIMAL(12,2) NOT NULL,
   method VARCHAR(30) NOT NULL,
   status VARCHAR(30) NOT NULL DEFAULT 'CHO_THANH_TOAN',
+  ngay_hoan_tien DATETIME DEFAULT NULL,
+  ly_do_hoan_tien VARCHAR(500) DEFAULT NULL,
+  -- At most one pending/successful payment for a Booking; failed/refunded attempts remain in history.
+  active_booking_id INT GENERATED ALWAYS AS
+    (CASE WHEN status IN ('CHO_THANH_TOAN','THANH_CONG') THEN booking_id ELSE NULL END) STORED,
   tien_phong_ap_dung DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   tien_phu_phi_mua_cao_diem DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   ap_dung_mua_cao_diem TINYINT(1) NOT NULL DEFAULT 0,
@@ -151,8 +157,10 @@ CREATE TABLE pay (
   PRIMARY KEY (id),
   UNIQUE KEY uq_pay_payment_code (payment_code),
   UNIQUE KEY uq_pay_sepay_transaction (sepay_transaction_id),
+  UNIQUE KEY uq_pay_one_active_per_booking (active_booking_id),
   KEY idx_pay_booking (booking_id), KEY idx_pay_customer (khach_id),
   KEY idx_pay_payment_date (ngay_thanh_toan),
+  KEY idx_pay_refund_date (ngay_hoan_tien),
   CONSTRAINT fk_pay_booking FOREIGN KEY (booking_id)
     REFERENCES booking(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_pay_khach FOREIGN KEY (khach_id)
@@ -253,13 +261,13 @@ INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_
 INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (18,2,11,'2026-11-18','2026-11-19','HOAN_THANH',500000,0,0,'[{"ngay": "2026-11-18", "tien_dem": 500000.00, "he_so_gia": 1.00, "gia_co_ban": 500000.00, "mua_cao_diem_id": null}]');
 INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (19,11,11,'2026-11-19','2026-11-20','DA_HUY',500000,0,0,'[{"ngay": "2026-11-19", "tien_dem": 500000.00, "he_so_gia": 0.00, "gia_co_ban": 500000.00, "mua_cao_diem_id": null, "phi_mua_cao_diem": 0.00}]');
 INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (20,1,11,'2026-11-22','2026-11-24','HOAN_THANH',1000000,0,0,'[{"ngay": "2026-11-22", "tien_dem": 500000.00, "he_so_gia": 0.00, "gia_co_ban": 500000.00, "mua_cao_diem_id": null, "phi_mua_cao_diem": 0.00}, {"ngay": "2026-11-23", "tien_dem": 500000.00, "he_so_gia": 0.00, "gia_co_ban": 500000.00, "mua_cao_diem_id": null, "phi_mua_cao_diem": 0.00}]');
-INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (21,3,11,'2026-12-20','2026-12-22','HOAN_THANH',1600000,480000,1,'[{"ngay": "2026-12-20", "tien_dem": 800000.00, "he_so_gia": 0.30, "gia_co_ban": 800000.00, "mua_cao_diem_id": 2, "phi_mua_cao_diem": 240000.00}, {"ngay": "2026-12-21", "tien_dem": 800000.00, "he_so_gia": 0.30, "gia_co_ban": 800000.00, "mua_cao_diem_id": 2, "phi_mua_cao_diem": 240000.00}]');
+INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (21,3,11,'2026-12-20','2026-12-22','DA_XAC_NHAN',1600000,480000,1,'[{"ngay": "2026-12-20", "tien_dem": 800000.00, "he_so_gia": 0.30, "gia_co_ban": 800000.00, "mua_cao_diem_id": 2, "phi_mua_cao_diem": 240000.00}, {"ngay": "2026-12-21", "tien_dem": 800000.00, "he_so_gia": 0.30, "gia_co_ban": 800000.00, "mua_cao_diem_id": 2, "phi_mua_cao_diem": 240000.00}]');
 INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (22,2,12,'2026-12-20','2026-12-23','DA_HUY',0,0,0,NULL);
-INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (23,8,12,'2026-12-20','2026-12-22','HOAN_THANH',0,0,0,NULL);
+INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (23,8,12,'2026-12-20','2026-12-22','DA_XAC_NHAN',3000000,1050000,1,'[{"ngay": "2026-12-20", "tien_dem": 1500000.0, "he_so_gia": 0.35, "gia_co_ban": 1500000.0, "mua_cao_diem_id": 8, "phi_mua_cao_diem": 525000.0}, {"ngay": "2026-12-21", "tien_dem": 1500000.0, "he_so_gia": 0.35, "gia_co_ban": 1500000.0, "mua_cao_diem_id": 8, "phi_mua_cao_diem": 525000.0}]');
 INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (24,2,12,'2026-12-20','2026-12-22','CHO_XAC_NHAN',1000000,200000,1,'[{"ngay": "2026-12-20", "tien_dem": 500000.00, "he_so_gia": 0.20, "gia_co_ban": 500000.00, "mua_cao_diem_id": 1, "phi_mua_cao_diem": 100000.00}, {"ngay": "2026-12-21", "tien_dem": 500000.00, "he_so_gia": 0.20, "gia_co_ban": 500000.00, "mua_cao_diem_id": 1, "phi_mua_cao_diem": 100000.00}]');
 INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (25,10,12,'2026-12-20','2026-12-21','DA_HUY',500000,100000,1,'[{"ngay": "2026-12-20", "tien_dem": 500000.00, "he_so_gia": 0.20, "gia_co_ban": 500000.00, "mua_cao_diem_id": 1, "phi_mua_cao_diem": 100000.00}]');
-INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (26,5,12,'2026-12-20','2026-12-21','HOAN_THANH',1200000,360000,1,'[{"ngay": "2026-12-20", "tien_dem": 1200000.00, "he_so_gia": 0.30, "gia_co_ban": 1200000.00, "mua_cao_diem_id": 1, "phi_mua_cao_diem": 360000.00}]');
-INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (27,11,12,'2026-12-20','2026-12-21','HOAN_THANH',500000,100000,1,'[{"ngay":"2026-12-20","mua_cao_diem_id":1,"he_so_gia":0.2,"gia_co_ban":500000.0,"tien_dem":500000.0,"phi_mua_cao_diem":100000.0}]');
+INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (26,5,12,'2026-12-20','2026-12-21','DA_XAC_NHAN',1200000,360000,1,'[{"ngay": "2026-12-20", "tien_dem": 1200000.00, "he_so_gia": 0.30, "gia_co_ban": 1200000.00, "mua_cao_diem_id": 1, "phi_mua_cao_diem": 360000.00}]');
+INSERT INTO `booking` (`id`,`phong_id`,`khach_id`,`ngay_nhan`,`ngay_tra`,`trang_thai`,`tien_phong_du_kien`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`) VALUES (27,11,12,'2026-12-20','2026-12-21','DA_XAC_NHAN',500000,100000,1,'[{"ngay":"2026-12-20","mua_cao_diem_id":1,"he_so_gia":0.2,"gia_co_ban":500000.0,"tien_dem":500000.0,"phi_mua_cao_diem":100000.0}]');
 
 -- Data: dichvu (184 rows)
 INSERT INTO `dichvu` (`id`,`ten`,`don_gia`,`so_luong`,`loai_dichvu`,`nhom_dich_vu`,`don_vi_tinh`,`dang_hoat_dong`,`phong_id`,`booking_id`) VALUES (14,'Nuoc suoi mien phi',0,2,'MAC_DINH','KHAC','lần',1,1,1);
@@ -465,7 +473,7 @@ INSERT INTO `pay` (`id`,`booking_id`,`khach_id`,`ngay_thanh_toan`,`so_tien`,`met
 INSERT INTO `pay` (`id`,`booking_id`,`khach_id`,`ngay_thanh_toan`,`so_tien`,`method`,`status`,`tien_phong_ap_dung`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`,`payment_code`,`qr_created_at`,`sepay_transaction_id`,`sepay_reference_code`,`received_amount`,`received_account_number`,`received_at`) VALUES (15,18,11,'2026-11-17 20:55:16',500000,'CHUYEN_KHOAN','CHO_THANH_TOAN',500000,0,0,'[{"ngay": "2026-11-18", "tien_dem": 500000.00, "he_so_gia": 1.00, "gia_co_ban": 500000.00, "mua_cao_diem_id": null}]','HTL00000015','2026-11-18 21:32:20',NULL,NULL,NULL,NULL,NULL);
 INSERT INTO `pay` (`id`,`booking_id`,`khach_id`,`ngay_thanh_toan`,`so_tien`,`method`,`status`,`tien_phong_ap_dung`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`,`payment_code`,`qr_created_at`,`sepay_transaction_id`,`sepay_reference_code`,`received_amount`,`received_account_number`,`received_at`) VALUES (16,20,11,'2026-11-22 23:28:15',1800000,'TIEN_MAT','THANH_CONG',1000000,0,0,'[{"ngay": "2026-11-22", "tien_dem": 500000.00, "he_so_gia": 0.00, "gia_co_ban": 500000.00, "mua_cao_diem_id": null, "phi_mua_cao_diem": 0.00}, {"ngay": "2026-11-23", "tien_dem": 500000.00, "he_so_gia": 0.00, "gia_co_ban": 500000.00, "mua_cao_diem_id": null, "phi_mua_cao_diem": 0.00}]',NULL,NULL,NULL,NULL,NULL,NULL,NULL);
 INSERT INTO `pay` (`id`,`booking_id`,`khach_id`,`ngay_thanh_toan`,`so_tien`,`method`,`status`,`tien_phong_ap_dung`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`,`payment_code`,`qr_created_at`,`sepay_transaction_id`,`sepay_reference_code`,`received_amount`,`received_account_number`,`received_at`) VALUES (17,21,11,'2026-11-23 08:20:10',2830000,'TIEN_MAT','THANH_CONG',1600000,480000,1,'[{"ngay": "2026-12-20", "tien_dem": 800000.00, "he_so_gia": 0.30, "gia_co_ban": 800000.00, "mua_cao_diem_id": 2, "phi_mua_cao_diem": 240000.00}, {"ngay": "2026-12-21", "tien_dem": 800000.00, "he_so_gia": 0.30, "gia_co_ban": 800000.00, "mua_cao_diem_id": 2, "phi_mua_cao_diem": 240000.00}]',NULL,NULL,NULL,NULL,NULL,NULL,NULL);
-INSERT INTO `pay` (`id`,`booking_id`,`khach_id`,`ngay_thanh_toan`,`so_tien`,`method`,`status`,`tien_phong_ap_dung`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`,`payment_code`,`qr_created_at`,`sepay_transaction_id`,`sepay_reference_code`,`received_amount`,`received_account_number`,`received_at`) VALUES (18,23,12,'2026-11-23 15:34:39',105000,'THE','THANH_CONG',0,0,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
+INSERT INTO `pay` (`id`,`booking_id`,`khach_id`,`ngay_thanh_toan`,`so_tien`,`method`,`status`,`tien_phong_ap_dung`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`,`payment_code`,`qr_created_at`,`sepay_transaction_id`,`sepay_reference_code`,`received_amount`,`received_account_number`,`received_at`) VALUES (18,23,12,'2026-11-23 15:34:39',4155000,'THE','THANH_CONG',3000000,1050000,1,'[{"ngay": "2026-12-20", "tien_dem": 1500000.0, "he_so_gia": 0.35, "gia_co_ban": 1500000.0, "mua_cao_diem_id": 8, "phi_mua_cao_diem": 525000.0}, {"ngay": "2026-12-21", "tien_dem": 1500000.0, "he_so_gia": 0.35, "gia_co_ban": 1500000.0, "mua_cao_diem_id": 8, "phi_mua_cao_diem": 525000.0}]',NULL,NULL,NULL,NULL,NULL,NULL,NULL);
 INSERT INTO `pay` (`id`,`booking_id`,`khach_id`,`ngay_thanh_toan`,`so_tien`,`method`,`status`,`tien_phong_ap_dung`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`,`payment_code`,`qr_created_at`,`sepay_transaction_id`,`sepay_reference_code`,`received_amount`,`received_account_number`,`received_at`) VALUES (19,26,12,'2026-11-23 16:06:44',3840000,'TIEN_MAT','THANH_CONG',1200000,360000,1,'[{"ngay": "2026-12-20", "tien_dem": 1200000.00, "he_so_gia": 0.30, "gia_co_ban": 1200000.00, "mua_cao_diem_id": 1, "phi_mua_cao_diem": 360000.00}]',NULL,NULL,NULL,NULL,NULL,NULL,NULL);
 INSERT INTO `pay` (`id`,`booking_id`,`khach_id`,`ngay_thanh_toan`,`so_tien`,`method`,`status`,`tien_phong_ap_dung`,`tien_phu_phi_mua_cao_diem`,`ap_dung_mua_cao_diem`,`chi_tiet_mua_cao_diem`,`payment_code`,`qr_created_at`,`sepay_transaction_id`,`sepay_reference_code`,`received_amount`,`received_account_number`,`received_at`) VALUES (20,27,12,'2026-11-24 15:13:46',1880000,'CHUYEN_KHOAN','THANH_CONG',500000,100000,1,'[{"ngay":"2026-12-20","mua_cao_diem_id":1,"he_so_gia":0.2,"gia_co_ban":500000.0,"tien_dem":500000.0,"phi_mua_cao_diem":100000.0}]','HTL00000020','2026-11-24 15:13:46',NULL,NULL,NULL,NULL,NULL);
 
@@ -485,7 +493,7 @@ INSERT INTO `hoadon` (`id`,`pay_id`,`tien_phong`,`tien_phu_phi_mua_cao_diem`,`ti
 INSERT INTO `hoadon` (`id`,`pay_id`,`tien_phong`,`tien_phu_phi_mua_cao_diem`,`tien_dich_vu`,`tong_tien`,`ngay_lap`) VALUES (13,15,500000,0,0,500000,'2026-11-17 20:55:16');
 INSERT INTO `hoadon` (`id`,`pay_id`,`tien_phong`,`tien_phu_phi_mua_cao_diem`,`tien_dich_vu`,`tong_tien`,`ngay_lap`) VALUES (14,16,1000000,0,800000,1800000,'2026-11-22 23:28:15');
 INSERT INTO `hoadon` (`id`,`pay_id`,`tien_phong`,`tien_phu_phi_mua_cao_diem`,`tien_dich_vu`,`tong_tien`,`ngay_lap`) VALUES (15,17,1600000,480000,750000,2830000,'2026-11-23 08:20:10');
-INSERT INTO `hoadon` (`id`,`pay_id`,`tien_phong`,`tien_phu_phi_mua_cao_diem`,`tien_dich_vu`,`tong_tien`,`ngay_lap`) VALUES (16,18,0,0,105000,105000,'2026-11-23 15:34:39');
+INSERT INTO `hoadon` (`id`,`pay_id`,`tien_phong`,`tien_phu_phi_mua_cao_diem`,`tien_dich_vu`,`tong_tien`,`ngay_lap`) VALUES (16,18,3000000,1050000,105000,4155000,'2026-11-23 15:34:39');
 INSERT INTO `hoadon` (`id`,`pay_id`,`tien_phong`,`tien_phu_phi_mua_cao_diem`,`tien_dich_vu`,`tong_tien`,`ngay_lap`) VALUES (17,19,1200000,360000,2280000,3840000,'2026-11-23 16:06:44');
 INSERT INTO `hoadon` (`id`,`pay_id`,`tien_phong`,`tien_phu_phi_mua_cao_diem`,`tien_dich_vu`,`tong_tien`,`ngay_lap`) VALUES (18,20,500000,100000,1280000,1880000,'2026-11-24 15:13:46');
 
@@ -550,13 +558,31 @@ FROM hoadon hd JOIN pay py ON py.id=hd.pay_id JOIN booking b ON b.id=py.booking_
 JOIN khach k ON k.id=b.khach_id JOIN phong p ON p.id=b.phong_id;
 
 CREATE VIEW v_doanh_thu_theo_thang AS
-SELECT YEAR(py.ngay_thanh_toan) AS nam,MONTH(py.ngay_thanh_toan) AS thang,
-       SUM(CASE WHEN py.status='THANH_CONG' THEN py.so_tien ELSE 0 END) AS tong_thanh_toan_thanh_cong,
-       SUM(CASE WHEN py.status='HOAN_TIEN' THEN py.so_tien ELSE 0 END) AS tong_tien_hoan,
-       SUM(CASE WHEN py.status='THANH_CONG' THEN py.so_tien ELSE 0 END) AS doanh_thu_thuc_thu,
-       SUM(py.status='THANH_CONG') AS so_giao_dich_thanh_cong,
-       SUM(py.status='HOAN_TIEN') AS so_giao_dich_hoan_tien
-FROM pay py GROUP BY YEAR(py.ngay_thanh_toan),MONTH(py.ngay_thanh_toan);
+SELECT YEAR(movement_date) AS nam,
+       MONTH(movement_date) AS thang,
+       SUM(received_amount) AS tong_thanh_toan_thanh_cong,
+       SUM(refund_amount) AS tong_tien_hoan,
+       SUM(received_amount) - SUM(refund_amount) AS doanh_thu_thuc_thu,
+       SUM(receipt_count) AS so_giao_dich_thanh_cong,
+       SUM(refund_count) AS so_giao_dich_hoan_tien
+FROM (
+    SELECT py.ngay_thanh_toan AS movement_date,
+           py.so_tien AS received_amount,
+           0.00 AS refund_amount,
+           1 AS receipt_count,
+           0 AS refund_count
+    FROM pay py
+    WHERE py.status IN ('THANH_CONG','HOAN_TIEN')
+    UNION ALL
+    SELECT py.ngay_hoan_tien AS movement_date,
+           0.00 AS received_amount,
+           py.so_tien AS refund_amount,
+           0 AS receipt_count,
+           1 AS refund_count
+    FROM pay py
+    WHERE py.status='HOAN_TIEN' AND py.ngay_hoan_tien IS NOT NULL
+) AS movements
+GROUP BY YEAR(movement_date), MONTH(movement_date);
 
 CREATE VIEW v_thong_ke_trang_thai_booking AS
 SELECT trang_thai,COUNT(*) AS so_luong_booking FROM booking GROUP BY trang_thai;
@@ -645,6 +671,10 @@ CREATE TRIGGER `trg_booking_before_insert` BEFORE INSERT ON `booking` FOR EACH R
     IF NEW.trang_thai NOT IN ('CHO_XAC_NHAN', 'DA_XAC_NHAN', 'DANG_O', 'DA_HUY', 'HOAN_THANH') THEN
         SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT = 'Trang thai Booking khong hop le';
+    END IF;
+    IF NEW.trang_thai = 'HOAN_THANH' AND NEW.ngay_tra > CURRENT_DATE() THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Chua den ngay tra phong, khong the hoan thanh Booking';
     END IF;
 
     -- Lock the room row so concurrent booking requests for the same room serialize.
@@ -761,6 +791,10 @@ CREATE TRIGGER `trg_booking_before_update` BEFORE UPDATE ON `booking` FOR EACH R
        OR NEW.ngay_tra <= NEW.ngay_nhan THEN
         SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT = 'Ngay nhan va ngay tra khong hop le';
+    END IF;
+    IF NEW.trang_thai = 'HOAN_THANH' AND NEW.ngay_tra > CURRENT_DATE() THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Chua den ngay tra phong, khong the hoan thanh Booking';
     END IF;
 
     SET v_changed_room_or_dates =
@@ -1085,6 +1119,9 @@ CREATE TRIGGER `trg_pay_before_insert` BEFORE INSERT ON `pay` FOR EACH ROW BEGIN
     IF NEW.status <> 'CHO_THANH_TOAN' THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Giao dich moi phai bat dau o trang thai CHO_THANH_TOAN';
     END IF;
+    IF NEW.ngay_hoan_tien IS NOT NULL OR NEW.ly_do_hoan_tien IS NOT NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Giao dich moi khong duoc co thong tin hoan tien';
+    END IF;
 
     SELECT khach_id, trang_thai, tien_phong_du_kien,
            tien_phu_phi_mua_cao_diem, ap_dung_mua_cao_diem, chi_tiet_mua_cao_diem
@@ -1121,7 +1158,6 @@ CREATE TRIGGER `trg_pay_before_update` BEFORE UPDATE ON `pay` FOR EACH ROW BEGIN
     DECLARE v_invoice_count INT DEFAULT 0;
     DECLARE v_invoice_total DECIMAL(12,2) DEFAULT NULL;
     DECLARE v_has_booking BOOLEAN DEFAULT TRUE;
-
     DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_has_booking = FALSE;
 
     IF NEW.booking_id <> OLD.booking_id
@@ -1139,63 +1175,60 @@ CREATE TRIGGER `trg_pay_before_update` BEFORE UPDATE ON `pay` FOR EACH ROW BEGIN
 
     SELECT khach_id, trang_thai
     INTO v_booking_customer_id, v_booking_status
-    FROM booking
-    WHERE id = NEW.booking_id;
-
+    FROM booking WHERE id = NEW.booking_id;
     IF NOT v_has_booking THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Booking cua giao dich khong ton tai';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Booking cua giao dich khong ton tai';
     END IF;
-
     IF NEW.khach_id <> v_booking_customer_id THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Khach hang cua Pay khong khop voi Booking';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Khach hang cua Pay khong khop voi Booking';
     END IF;
 
     IF NEW.status <> OLD.status THEN
         IF OLD.status = 'CHO_THANH_TOAN'
            AND NEW.status NOT IN ('THANH_CONG', 'THAT_BAI') THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Chuyen trang thai thanh toan khong hop le';
-        ELSEIF OLD.status = 'THAT_BAI'
-           AND NEW.status <> 'CHO_THANH_TOAN' THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Giao dich that bai chi duoc thu lai bang trang thai CHO_THANH_TOAN';
-        ELSEIF OLD.status = 'THANH_CONG'
-           AND NEW.status <> 'HOAN_TIEN' THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Giao dich thanh cong chi duoc chuyen sang HOAN_TIEN';
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Chuyen trang thai thanh toan khong hop le';
+        ELSEIF OLD.status = 'THAT_BAI' AND NEW.status <> 'CHO_THANH_TOAN' THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Giao dich that bai chi duoc thu lai bang trang thai CHO_THANH_TOAN';
+        ELSEIF OLD.status = 'THANH_CONG' AND NEW.status <> 'HOAN_TIEN' THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Giao dich thanh cong chi duoc chuyen sang HOAN_TIEN';
         ELSEIF OLD.status = 'HOAN_TIEN' THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Giao dich da hoan tien la trang thai cuoi';
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Giao dich da hoan tien la trang thai cuoi';
         END IF;
     END IF;
 
     IF NEW.status = 'THANH_CONG' AND OLD.status <> 'THANH_CONG' THEN
         IF v_booking_status = 'DA_HUY' THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Khong the thanh toan Booking da huy';
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Khong the thanh toan Booking da huy';
         END IF;
-
-        SELECT COUNT(*), MAX(tong_tien)
-        INTO v_invoice_count, v_invoice_total
-        FROM hoadon
-        WHERE pay_id = NEW.id;
-
+        SELECT COUNT(*), MAX(tong_tien) INTO v_invoice_count, v_invoice_total
+        FROM hoadon WHERE pay_id = NEW.id;
         IF v_invoice_count = 0 THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Can co hoa don truoc khi xac nhan thanh toan';
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Can co hoa don truoc khi xac nhan thanh toan';
         END IF;
-
         IF NEW.so_tien <> v_invoice_total THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'So tien Pay khong khop tong tien hoa don';
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'So tien Pay khong khop tong tien hoa don';
         END IF;
     END IF;
 
-    IF NEW.status = 'HOAN_TIEN' AND OLD.status <> 'THANH_CONG' THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Chi duoc hoan tien cho giao dich da thanh cong';
+    IF NEW.status = 'HOAN_TIEN' AND NEW.status <> OLD.status THEN
+        IF OLD.status <> 'THANH_CONG' THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Chi duoc hoan tien cho giao dich da thanh cong';
+        END IF;
+        IF NEW.ly_do_hoan_tien IS NOT NULL AND CHAR_LENGTH(NEW.ly_do_hoan_tien) > 500 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ly do hoan tien toi da 500 ky tu';
+        END IF;
+        -- The refund is a new cash-out event; never overwrite the original receipt date.
+        SET NEW.ngay_hoan_tien = CURRENT_TIMESTAMP;
+    ELSE
+        IF NOT (NEW.ngay_hoan_tien <=> OLD.ngay_hoan_tien) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ngay hoan tien chi duoc he thong ghi khi hoan tien';
+        END IF;
+        IF OLD.status = 'HOAN_TIEN' AND NOT (NEW.ly_do_hoan_tien <=> OLD.ly_do_hoan_tien) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ly do hoan tien da ghi khong duoc sua';
+        END IF;
+        IF NEW.status <> 'HOAN_TIEN' AND NEW.ly_do_hoan_tien IS NOT NULL THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Chi giao dich hoan tien moi duoc co ly do hoan tien';
+        END IF;
     END IF;
 END$$
 
@@ -1647,7 +1680,7 @@ BEGIN
 END$$
 
 -- Procedure: sp_hoan_tien
-CREATE PROCEDURE `sp_hoan_tien`(IN p_pay_id INT)
+CREATE PROCEDURE `sp_hoan_tien`(IN p_pay_id INT, IN p_ly_do_hoan_tien VARCHAR(500))
 BEGIN
     DECLARE v_status VARCHAR(30) DEFAULT NULL;
     DECLARE v_not_found BOOLEAN DEFAULT FALSE;
@@ -1671,11 +1704,14 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Chi hoan tien cho giao dich da THANH_CONG';
     END IF;
 
-    UPDATE pay SET status = 'HOAN_TIEN' WHERE id = p_pay_id;
+    UPDATE pay
+    SET status = 'HOAN_TIEN',
+        ly_do_hoan_tien = NULLIF(TRIM(p_ly_do_hoan_tien), '')
+    WHERE id = p_pay_id;
     COMMIT;
 
     SELECT id AS pay_id, booking_id, so_tien, method,
-           status AS trang_thai_thanh_toan
+           status AS trang_thai_thanh_toan, ngay_hoan_tien, ly_do_hoan_tien
     FROM pay WHERE id = p_pay_id;
 END$$
 
@@ -2087,41 +2123,62 @@ BEGIN
     IF p_tu_ngay IS NULL OR p_den_ngay IS NULL THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ngay bat dau va ngay ket thuc khong duoc de trong';
     END IF;
-
     IF p_den_ngay < p_tu_ngay THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ngay ket thuc phai lon hon hoac bang ngay bat dau';
     END IF;
 
-    SELECT
-        p_tu_ngay AS tu_ngay,
-        p_den_ngay AS den_ngay,
-        COALESCE(SUM(CASE WHEN status = 'THANH_CONG' THEN so_tien ELSE 0 END), 0) AS tong_tien_thanh_cong,
-        COALESCE(SUM(CASE WHEN status = 'HOAN_TIEN' THEN so_tien ELSE 0 END), 0) AS tong_tien_hoan,
-        COALESCE(SUM(
-            CASE
-                WHEN status = 'THANH_CONG' THEN so_tien
-                ELSE 0
-            END
-        ), 0) AS doanh_thu_thuc_thu,
-        COALESCE(SUM(status = 'THANH_CONG'), 0) AS so_giao_dich_thanh_cong,
-        COALESCE(SUM(status = 'HOAN_TIEN'), 0) AS so_giao_dich_hoan_tien
-    FROM pay
-    WHERE ngay_thanh_toan >= p_tu_ngay
-      AND ngay_thanh_toan < DATE_ADD(p_den_ngay, INTERVAL 1 DAY);
+    -- Cash-in follows the original payment date. Refunds are cash-out on the
+    -- actual refund date; legacy refunds without a date are disclosed separately.
+    SELECT p_tu_ngay AS tu_ngay,
+           p_den_ngay AS den_ngay,
+           COALESCE(SUM(m.tien_thu_vao),0) AS tong_tien_thu_vao,
+           COALESCE(SUM(m.tien_thu_vao),0) AS tong_tien_thanh_cong,
+           COALESCE(SUM(m.tien_hoan),0) AS tong_tien_hoan,
+           COALESCE(SUM(m.tien_thu_vao),0)-COALESCE(SUM(m.tien_hoan),0) AS doanh_thu_thuc_thu,
+           COALESCE(SUM(m.so_giao_dich_thu),0) AS so_giao_dich_thanh_cong,
+           COALESCE(SUM(m.so_giao_dich_hoan),0) AS so_giao_dich_hoan_tien,
+           (SELECT COALESCE(SUM(so_tien),0) FROM pay
+            WHERE status='HOAN_TIEN' AND ngay_hoan_tien IS NULL) AS tong_tien_hoan_chua_ro_ngay,
+           (SELECT COUNT(*) FROM pay
+            WHERE status='HOAN_TIEN' AND ngay_hoan_tien IS NULL) AS so_giao_dich_hoan_chua_ro_ngay
+    FROM (
+        SELECT so_tien AS tien_thu_vao, 0.00 AS tien_hoan,
+               1 AS so_giao_dich_thu, 0 AS so_giao_dich_hoan
+        FROM pay
+        WHERE status IN ('THANH_CONG','HOAN_TIEN')
+          AND ngay_thanh_toan >= p_tu_ngay
+          AND ngay_thanh_toan < DATE_ADD(p_den_ngay, INTERVAL 1 DAY)
+        UNION ALL
+        SELECT 0.00, so_tien, 0, 1
+        FROM pay
+        WHERE status='HOAN_TIEN'
+          AND ngay_hoan_tien IS NOT NULL
+          AND ngay_hoan_tien >= p_tu_ngay
+          AND ngay_hoan_tien < DATE_ADD(p_den_ngay, INTERVAL 1 DAY)
+    ) AS m;
 
-    SELECT
-        method AS phuong_thuc_thanh_toan,
-        SUM(
-            CASE
-                WHEN status = 'THANH_CONG' THEN so_tien
-                ELSE 0
-            END
-        ) AS doanh_thu_thuc_thu,
-        COALESCE(SUM(status = 'THANH_CONG'), 0) AS so_giao_dich_thanh_cong
-    FROM pay
-    WHERE ngay_thanh_toan >= p_tu_ngay
-      AND ngay_thanh_toan < DATE_ADD(p_den_ngay, INTERVAL 1 DAY)
-    GROUP BY method
+    SELECT m.phuong_thuc_thanh_toan,
+           SUM(m.tien_thu_vao) AS tong_tien_thu_vao,
+           SUM(m.tien_hoan) AS tong_tien_hoan,
+           SUM(m.tien_thu_vao)-SUM(m.tien_hoan) AS doanh_thu_thuc_thu,
+           SUM(m.so_giao_dich_thu) AS so_giao_dich_thanh_cong,
+           SUM(m.so_giao_dich_hoan) AS so_giao_dich_hoan_tien
+    FROM (
+        SELECT method AS phuong_thuc_thanh_toan, so_tien AS tien_thu_vao,
+               0.00 AS tien_hoan, 1 AS so_giao_dich_thu, 0 AS so_giao_dich_hoan
+        FROM pay
+        WHERE status IN ('THANH_CONG','HOAN_TIEN')
+          AND ngay_thanh_toan >= p_tu_ngay
+          AND ngay_thanh_toan < DATE_ADD(p_den_ngay, INTERVAL 1 DAY)
+        UNION ALL
+        SELECT method, 0.00, so_tien, 0, 1
+        FROM pay
+        WHERE status='HOAN_TIEN'
+          AND ngay_hoan_tien IS NOT NULL
+          AND ngay_hoan_tien >= p_tu_ngay
+          AND ngay_hoan_tien < DATE_ADD(p_den_ngay, INTERVAL 1 DAY)
+    ) AS m
+    GROUP BY m.phuong_thuc_thanh_toan
     ORDER BY doanh_thu_thuc_thu DESC;
 
     SELECT COUNT(*) AS so_booking_hoan_thanh

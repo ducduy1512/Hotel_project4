@@ -9,6 +9,8 @@ BEGIN
     THEN RAISE(ABORT, 'Ngay nhan va ngay tra khong hop le') END;
   SELECT CASE WHEN NEW.trang_thai NOT IN ('CHO_XAC_NHAN','DA_XAC_NHAN','DANG_O','DA_HUY','HOAN_THANH')
     THEN RAISE(ABORT, 'Trang thai Booking khong hop le') END;
+  SELECT CASE WHEN NEW.trang_thai='HOAN_THANH' AND NEW.ngay_tra>date('now','localtime')
+    THEN RAISE(ABORT, 'Chua den ngay tra phong, khong the hoan thanh Booking') END;
   SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM phong WHERE id=NEW.phong_id)
     THEN RAISE(ABORT, 'Phong khong ton tai') END;
   SELECT CASE WHEN NEW.trang_thai <> 'DA_HUY' AND (SELECT trang_thai FROM phong WHERE id=NEW.phong_id)='BAO_TRI'
@@ -37,6 +39,8 @@ BEFORE UPDATE ON booking
 BEGIN
   SELECT CASE WHEN NEW.ngay_nhan IS NULL OR NEW.ngay_tra IS NULL OR NEW.ngay_tra <= NEW.ngay_nhan
     THEN RAISE(ABORT, 'Ngay nhan va ngay tra khong hop le') END;
+  SELECT CASE WHEN NEW.trang_thai='HOAN_THANH' AND NEW.ngay_tra>date('now','localtime')
+    THEN RAISE(ABORT, 'Chua den ngay tra phong, khong the hoan thanh Booking') END;
   SELECT CASE WHEN OLD.trang_thai IN ('DA_HUY','HOAN_THANH') AND (
     NEW.phong_id<>OLD.phong_id OR NEW.khach_id<>OLD.khach_id OR NEW.ngay_nhan<>OLD.ngay_nhan OR
     NEW.ngay_tra<>OLD.ngay_tra OR NEW.trang_thai<>OLD.trang_thai)
@@ -203,6 +207,12 @@ BEGIN
     THEN RAISE(ABORT,'So tien thanh toan khong duoc am') END;
   SELECT CASE WHEN NEW.status<>'CHO_THANH_TOAN'
     THEN RAISE(ABORT,'Giao dich moi phai bat dau o trang thai CHO_THANH_TOAN') END;
+  SELECT CASE WHEN NEW.ngay_hoan_tien IS NOT NULL OR NEW.ly_do_hoan_tien IS NOT NULL
+    THEN RAISE(ABORT,'Giao dich moi khong duoc co thong tin hoan tien') END;
+  SELECT CASE WHEN EXISTS(
+       SELECT 1 FROM pay WHERE booking_id=NEW.booking_id
+         AND status IN ('CHO_THANH_TOAN','THANH_CONG'))
+    THEN RAISE(ABORT,'Booking da co giao dich dang cho/thanh cong') END;
   SELECT CASE WHEN NOT EXISTS(
        SELECT 1 FROM booking b WHERE b.id=NEW.booking_id AND b.khach_id=NEW.khach_id
          AND b.trang_thai<>'DA_HUY')
@@ -231,6 +241,18 @@ BEGIN
     OR NEW.tien_phong_ap_dung<>OLD.tien_phong_ap_dung OR NEW.tien_phu_phi_mua_cao_diem<>OLD.tien_phu_phi_mua_cao_diem
     OR NEW.chi_tiet_mua_cao_diem IS NOT OLD.chi_tiet_mua_cao_diem OR NEW.ap_dung_mua_cao_diem<>OLD.ap_dung_mua_cao_diem
     THEN RAISE(ABORT,'Thong tin co dinh cua giao dich khong duoc thay doi') END;
+  SELECT CASE WHEN NEW.ngay_hoan_tien IS NOT OLD.ngay_hoan_tien AND NOT (
+      OLD.status='HOAN_TIEN' AND OLD.ngay_hoan_tien IS NULL
+      AND NEW.status='HOAN_TIEN' AND NEW.ngay_hoan_tien IS NOT NULL
+      AND julianday(NEW.ngay_hoan_tien) BETWEEN julianday('now','-10 seconds')
+                                            AND julianday('now','+10 seconds'))
+    THEN RAISE(ABORT,'Ngay hoan tien chi duoc he thong ghi mot lan') END;
+  SELECT CASE WHEN OLD.status='HOAN_TIEN' AND NEW.ly_do_hoan_tien IS NOT OLD.ly_do_hoan_tien
+    THEN RAISE(ABORT,'Ly do hoan tien da ghi khong duoc sua') END;
+  SELECT CASE WHEN NEW.status<>'HOAN_TIEN' AND NEW.ly_do_hoan_tien IS NOT NULL
+    THEN RAISE(ABORT,'Chi giao dich hoan tien moi duoc co ly do hoan tien') END;
+  SELECT CASE WHEN NEW.ly_do_hoan_tien IS NOT NULL AND length(NEW.ly_do_hoan_tien)>500
+    THEN RAISE(ABORT,'Ly do hoan tien toi da 500 ky tu') END;
   SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM booking WHERE id=NEW.booking_id AND khach_id=NEW.khach_id)
     THEN RAISE(ABORT,'Khach hang cua Pay khong khop voi Booking') END;
   SELECT CASE WHEN NEW.status<>OLD.status AND NOT(
@@ -244,7 +266,7 @@ BEGIN
     THEN RAISE(ABORT,'Khong the thanh toan Booking da huy') END;
   SELECT CASE WHEN NEW.status='THANH_CONG' AND abs(NEW.so_tien-(SELECT tong_tien FROM hoadon WHERE pay_id=OLD.id))>0.01
     THEN RAISE(ABORT,'So tien Pay khong khop tong tien hoa don') END;
-  SELECT CASE WHEN NEW.status='HOAN_TIEN' AND OLD.status<>'THANH_CONG'
+  SELECT CASE WHEN NEW.status='HOAN_TIEN' AND NEW.status<>OLD.status AND OLD.status<>'THANH_CONG'
     THEN RAISE(ABORT,'Chi duoc hoan tien cho giao dich da thanh cong') END;
 END;
 CREATE TRIGGER IF NOT EXISTS trg_pay_au_confirm_booking
@@ -253,6 +275,16 @@ WHEN NEW.status='THANH_CONG' AND OLD.status<>'THANH_CONG'
 BEGIN
   UPDATE booking SET trang_thai='DA_XAC_NHAN'
   WHERE id=NEW.booking_id AND trang_thai='CHO_XAC_NHAN';
+END;
+
+-- Preserve the original payment timestamp; record the refund as a separate event.
+-- Legacy refunded rows remain NULL because their actual refund time is unknown.
+CREATE TRIGGER IF NOT EXISTS trg_pay_au_refund_timestamp
+AFTER UPDATE OF status ON pay
+WHEN NEW.status='HOAN_TIEN' AND OLD.status='THANH_CONG'
+     AND NEW.ngay_hoan_tien IS NULL
+BEGIN
+  UPDATE pay SET ngay_hoan_tien=CURRENT_TIMESTAMP WHERE id=NEW.id;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_hoadon_bi_validate

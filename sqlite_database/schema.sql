@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS pay (
     method TEXT NOT NULL CHECK (method IN ('TIEN_MAT','CHUYEN_KHOAN','THE')),
     status TEXT NOT NULL DEFAULT 'CHO_THANH_TOAN'
         CHECK (status IN ('CHO_THANH_TOAN','THANH_CONG','THAT_BAI','HOAN_TIEN')),
+    -- NULL for legacy refunds whose actual refund date/reason were never stored.
+    ngay_hoan_tien TEXT DEFAULT NULL,
+    ly_do_hoan_tien TEXT DEFAULT NULL CHECK (ly_do_hoan_tien IS NULL OR length(ly_do_hoan_tien) <= 500),
     tien_phong_ap_dung NUMERIC NOT NULL DEFAULT 0.00,
     tien_phu_phi_mua_cao_diem NUMERIC NOT NULL DEFAULT 0.00,
     ap_dung_mua_cao_diem INTEGER NOT NULL DEFAULT 0,
@@ -125,6 +128,7 @@ CREATE INDEX IF NOT EXISTS idx_dichvu_booking ON dichvu(booking_id);
 CREATE INDEX IF NOT EXISTS idx_pay_booking ON pay(booking_id);
 CREATE INDEX IF NOT EXISTS idx_pay_customer ON pay(khach_id);
 CREATE INDEX IF NOT EXISTS idx_pay_payment_date ON pay(ngay_thanh_toan);
+CREATE INDEX IF NOT EXISTS idx_pay_refund_date ON pay(ngay_hoan_tien);
 
 -- Cac VIEW tuong thich la VIEW, khong phai bang vat ly.
 -- Ung dung cu co the tiep tuc doc cac ten cu trong khi du lieu chi nam trong 8 bang.
