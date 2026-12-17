@@ -32,6 +32,10 @@ class CustomerPaymentRequest(BaseModel):
     method: str
 
 
+class CustomerBookingServicesUpdate(BaseModel):
+    services: list[CustomerServiceSelection] = Field(default_factory=list, max_length=50)
+
+
 @router.get("/payment-methods")
 def customer_payment_methods(current_user=Depends(require_customer)):
     """Expose available payment methods without turning missing QR config into an API error."""
@@ -558,6 +562,116 @@ def my_booking_detail(booking_id: int, current_user=Depends(require_customer), d
         raise
     except Error as exc:
         raise HTTPException(status_code=500, detail=f"Không tải được chi tiết Booking: {exc}") from exc
+    finally:
+        cursor.close()
+
+
+@router.get("/bookings/{booking_id}/services")
+def get_my_booking_services(
+    booking_id: int,
+    current_user=Depends(require_customer),
+    db=Depends(get_db),
+):
+    """Return current booking services and active choices for this room."""
+    cursor = db.cursor(dictionary=True)
+    try:
+        booking = _assert_booking_owner(cursor, booking_id, current_user["khach_id"])
+        cursor.execute("SELECT phong_id FROM booking WHERE id=%s AND khach_id=%s", (booking_id, current_user["khach_id"]))
+        room_id = cursor.fetchone()["phong_id"]
+        cursor.execute("""SELECT id AS dichvu_id, ten, don_gia, so_luong, loai_dichvu,
+                                 nhom_dich_vu, don_vi_tinh
+                          FROM dichvu WHERE booking_id=%s ORDER BY id""", (booking_id,))
+        current_services = cursor.fetchall()
+        cursor.execute("""SELECT id AS dichvu_id, ten, don_gia, so_luong, loai_dichvu,
+                                 nhom_dich_vu, don_vi_tinh
+                          FROM dichvu
+                          WHERE ((phong_id=%s AND booking_id IS NULL AND loai_dichvu='MAC_DINH')
+                              OR (phong_id IS NULL AND booking_id IS NULL AND loai_dichvu='TUY_CHON'))
+                            AND dang_hoat_dong=1
+                          ORDER BY loai_dichvu, nhom_dich_vu, ten, id""", (room_id,))
+        options = cursor.fetchall()
+        payments = []
+        cursor.execute("SELECT status FROM pay WHERE booking_id=%s", (booking_id,))
+        payments = [row["status"] for row in cursor.fetchall()]
+        editable = booking["trang_thai"] in {"CHO_XAC_NHAN", "DANG_O"} and "THANH_CONG" not in payments
+        return {"booking_id": booking_id, "trang_thai": booking["trang_thai"],
+                "editable": editable, "current_services": current_services,
+                "options": options, "payment_statuses": payments}
+    except HTTPException:
+        raise
+    except Error as exc:
+        raise HTTPException(status_code=500, detail=f"Không tải được dịch vụ Booking: {exc}") from exc
+    finally:
+        cursor.close()
+
+
+@router.put("/bookings/{booking_id}/services")
+def update_my_booking_services(
+    booking_id: int,
+    data: CustomerBookingServicesUpdate,
+    current_user=Depends(require_customer),
+    db=Depends(get_db),
+):
+    """Atomically replace booking service snapshots; never rewrite a settled payment."""
+    cursor = db.cursor(dictionary=True)
+    try:
+        db.start_transaction()
+        booking = _assert_booking_owner(cursor, booking_id, current_user["khach_id"])
+        if booking["trang_thai"] not in {"CHO_XAC_NHAN", "DANG_O"}:
+            raise HTTPException(status_code=409, detail="Chỉ được chỉnh sửa dịch vụ khi Booking đang chờ xác nhận hoặc đang ở.")
+        cursor.execute("SELECT id, status FROM pay WHERE booking_id=%s", (booking_id,))
+        payments = cursor.fetchall()
+        if any(row["status"] == "THANH_CONG" for row in payments):
+            raise HTTPException(status_code=409, detail="Booking đã có thanh toán thành công. Không thể sửa hóa đơn đã thanh toán; vui lòng liên hệ lễ tân để lập khoản thu bổ sung.")
+        cursor.execute("SELECT phong_id FROM booking WHERE id=%s", (booking_id,))
+        room_id = cursor.fetchone()["phong_id"]
+        selected_ids = [item.dichvu_id for item in data.services]
+        if len(selected_ids) != len(set(selected_ids)):
+            raise HTTPException(status_code=422, detail="Không được chọn trùng một dịch vụ.")
+        selected = []
+        for item in data.services:
+            cursor.execute("""SELECT id, ten, don_gia, loai_dichvu, nhom_dich_vu, don_vi_tinh
+                              FROM dichvu
+                              WHERE id=%s AND dang_hoat_dong=1 AND booking_id IS NULL
+                                AND ((phong_id=%s AND loai_dichvu='MAC_DINH')
+                                  OR (phong_id IS NULL AND loai_dichvu='TUY_CHON'))""",
+                           (item.dichvu_id, room_id))
+            source = cursor.fetchone()
+            if source is None:
+                raise HTTPException(status_code=422, detail=f"Dịch vụ #{item.dichvu_id} không còn khả dụng cho phòng này.")
+            selected.append((source, item.so_luong))
+        # Pending QR/invoice snapshots are invalidated before the quote changes.
+        cursor.execute("UPDATE pay SET status='THAT_BAI' WHERE booking_id=%s AND status='CHO_THANH_TOAN'", (booking_id,))
+        cursor.execute("DELETE FROM dichvu WHERE booking_id=%s", (booking_id,))
+        for source, quantity in selected:
+            cursor.execute("""INSERT INTO dichvu
+                (ten, don_gia, so_luong, phong_id, booking_id, loai_dichvu,
+                 nhom_dich_vu, don_vi_tinh, dang_hoat_dong)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,1)""",
+                (source["ten"], source["don_gia"], quantity, room_id, booking_id,
+                 source["loai_dichvu"], source["nhom_dich_vu"], source["don_vi_tinh"]))
+        cursor.execute("""SELECT COALESCE(SUM(don_gia*so_luong),0) AS service_total,
+                                 COUNT(*) AS service_count
+                          FROM dichvu WHERE booking_id=%s""", (booking_id,))
+        totals = cursor.fetchone()
+        cursor.execute("""SELECT tien_phong_du_kien, tien_phu_phi_mua_cao_diem
+                          FROM booking WHERE id=%s""", (booking_id,))
+        room_totals = cursor.fetchone()
+        grand_total = (Decimal(str(room_totals["tien_phong_du_kien"] or 0))
+                       + Decimal(str(room_totals["tien_phu_phi_mua_cao_diem"] or 0))
+                       + Decimal(str(totals["service_total"] or 0))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        db.commit()
+        return {"success": True, "booking_id": booking_id,
+                "so_dich_vu": totals["service_count"],
+                "tong_tien_dich_vu": float(totals["service_total"] or 0),
+                "tong_tien_du_kien": float(grand_total),
+                "message": "Đã cập nhật dịch vụ và tổng tiền Booking. Giao dịch QR đang chờ (nếu có) đã được vô hiệu hóa; hãy tạo yêu cầu thanh toán mới."}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Error as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"Không thể cập nhật dịch vụ Booking: {exc}") from exc
     finally:
         cursor.close()
 

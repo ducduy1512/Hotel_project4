@@ -129,9 +129,12 @@ async def receive_sepay_webhook(request: Request, db=Depends(get_db)):
         db.start_transaction()
 
         def finish(result: str, pay_id=None):
+            # Commit the financial ledger first. If the process stops before the
+            # sidecar update, the PROCESSING event can be retried and reconciled
+            # against the immutable transaction ID already stored in PAY.
+            db.commit()
             update_event(event_id, processing_result=result, pay_id=pay_id,
                          processed_at=time.strftime("%Y-%m-%d %H:%M:%S"))
-            db.commit()
             return {"success": True, "result": result, "pay_id": pay_id}
 
         if transfer_type != "in":
@@ -145,7 +148,8 @@ async def receive_sepay_webhook(request: Request, db=Depends(get_db)):
 
         cursor.execute(
             """SELECT q.pay_id, q.payment_code, py.so_tien, py.status,
-                      py.method, h.tong_tien, b.trang_thai AS booking_status
+                      py.method, py.sepay_transaction_id, py.received_amount,
+                      h.tong_tien, b.trang_thai AS booking_status
                FROM payment_qr q
                JOIN pay py ON py.id=q.pay_id
                JOIN hoadon h ON h.pay_id=py.id
@@ -164,6 +168,14 @@ async def receive_sepay_webhook(request: Request, db=Depends(get_db)):
         if payment["booking_status"] == "DA_HUY":
             return finish("BOOKING_CANCELLED", pay_id)
         if payment["status"] != "CHO_THANH_TOAN":
+            already_applied = (
+                payment["status"] in ("THANH_CONG", "HOAN_TIEN")
+                and str(payment.get("sepay_transaction_id") or "") == transaction_id
+                and payment.get("received_amount") is not None
+                and _to_decimal(payment["received_amount"]) == transfer_amount
+            )
+            if already_applied:
+                return finish("DUPLICATE_ALREADY_APPLIED", pay_id)
             return finish("PAYMENT_NOT_PENDING", pay_id)
         expected_amount = _to_decimal(payment["so_tien"])
         invoice_amount = _to_decimal(payment["tong_tien"])

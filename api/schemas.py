@@ -131,6 +131,7 @@ class PaymentUpdate(BaseModel):
     so_tien: Optional[Decimal] = Field(default=None, gt=0)
     method: Optional[str] = None
     status: Optional[str] = None
+    ly_do_hoan_tien: Optional[str] = Field(default=None, max_length=500)
 
 
 # =========================================================

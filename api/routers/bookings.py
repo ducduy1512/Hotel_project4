@@ -56,7 +56,11 @@ def booking_select_sql(where_clause: str = "") -> str:
             b.tien_phong_du_kien,
             b.tien_phu_phi_mua_cao_diem,
             b.ap_dung_mua_cao_diem,
-            b.chi_tiet_mua_cao_diem
+            b.chi_tiet_mua_cao_diem,
+            COALESCE((SELECT SUM(d.don_gia*d.so_luong) FROM dichvu d WHERE d.booking_id=b.id),0) AS tong_tien_dich_vu,
+            COALESCE((SELECT COUNT(*) FROM dichvu d WHERE d.booking_id=b.id),0) AS so_dich_vu,
+            b.tien_phong_du_kien + b.tien_phu_phi_mua_cao_diem +
+              COALESCE((SELECT SUM(d.don_gia*d.so_luong) FROM dichvu d WHERE d.booking_id=b.id),0) AS tong_tien_du_kien
         FROM booking b
         JOIN phong p ON p.id = b.phong_id
         JOIN khach k ON k.id = b.khach_id

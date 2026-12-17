@@ -26,7 +26,7 @@ def test_database_initializes_schema_seed_and_integrity(monkeypatch, tmp_path):
         assert tables - {"sqlite_sequence"} == expected_tables
         assert {"users", "payment_qr", "phong_muacaodiem"}.issubset(views)
         assert len(views) == 13
-        assert len(triggers) == 19
+        assert len(triggers) == 20
         assert conn.execute("SELECT COUNT(*) FROM booking").fetchone()[0] == 27
         assert conn.execute("SELECT COUNT(*) FROM dichvu").fetchone()[0] == 184
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

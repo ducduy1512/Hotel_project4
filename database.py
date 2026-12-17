@@ -34,16 +34,109 @@ def _read_sql(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _runtime_columns_missing(conn: sqlite3.Connection) -> bool:
+    """Return whether an existing database needs additive data-model columns."""
+    table_names = {row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+    )}
+    if "booking" in table_names:
+        booking_columns = {row[1] for row in conn.execute("PRAGMA table_info(booking)")}
+        if "ngay_dat" not in booking_columns:
+            return True
+    if "pay" in table_names:
+        pay_columns = {row[1] for row in conn.execute("PRAGMA table_info(pay)")}
+        if not {"ngay_hoan_tien", "ly_do_hoan_tien"}.issubset(pay_columns):
+            return True
+    return False
+
+
+def _backup_before_runtime_upgrade(path: Path) -> Path:
+    """Create a consistent SQLite backup before the first additive column migration."""
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    backup_path = path.with_name(f"{path.name}.pre_finance_upgrade_{stamp}.bak")
+    source = sqlite3.connect(path, timeout=30)
+    backup = sqlite3.connect(backup_path, timeout=30)
+    try:
+        source.backup(backup)
+        backup.commit()
+    except Exception:
+        backup.close()
+        source.close()
+        try:
+            backup_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    finally:
+        try:
+            backup.close()
+        except Exception:
+            pass
+        try:
+            source.close()
+        except Exception:
+            pass
+    return backup_path
+
+
 def _ensure_runtime_columns(conn: sqlite3.Connection) -> None:
-    """Apply additive, data-preserving column upgrades to existing databases."""
+    """Apply additive, idempotent, data-preserving upgrades to existing databases."""
     booking_columns = {row[1] for row in conn.execute("PRAGMA table_info(booking)")}
     if "ngay_dat" not in booking_columns:
-        # Existing historical rows remain NULL because their actual creation
-        # timestamps were never stored; new Booking writes set CURRENT_TIMESTAMP.
+        # Historical rows stay NULL: their original creation timestamp is unknown.
         conn.execute("ALTER TABLE booking ADD COLUMN ngay_dat TEXT")
-    table_names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+    table_names = {row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+    )}
     if "pay" in table_names:
+        pay_columns = {row[1] for row in conn.execute("PRAGMA table_info(pay)")}
+        if "ngay_hoan_tien" not in pay_columns:
+            conn.execute("ALTER TABLE pay ADD COLUMN ngay_hoan_tien TEXT")
+        if "ly_do_hoan_tien" not in pay_columns:
+            conn.execute("ALTER TABLE pay ADD COLUMN ly_do_hoan_tien TEXT")
+
         conn.execute("CREATE INDEX IF NOT EXISTS idx_pay_payment_date ON pay(ngay_thanh_toan)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_pay_refund_date ON pay(ngay_hoan_tien)")
+
+        # Apply the anti-duplicate-payment constraint only when the legacy table
+        # has the columns required by the actual application model. Some older
+        # eight-table shells contain a minimal PAY definition and are upgraded in
+        # place by later migrations; do not break those data-preserving upgrades.
+        if {"id", "booking_id", "status"}.issubset(pay_columns):
+            duplicates = conn.execute("""
+                SELECT booking_id, GROUP_CONCAT(id) AS payment_ids
+                FROM pay
+                WHERE status IN ('CHO_THANH_TOAN','THANH_CONG')
+                GROUP BY booking_id HAVING COUNT(*) > 1
+                LIMIT 5
+            """).fetchall()
+            if duplicates:
+                details = "; ".join(
+                    f"Booking {row[0]}: Pay [{row[1]}]" for row in duplicates
+                )
+                raise RuntimeError(
+                    "Database có nhiều giao dịch đang chờ/thành công cho cùng Booking; "
+                    "cần đối soát trước khi bật ràng buộc chống thu trùng: " + details
+                )
+            conn.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS uq_pay_one_active_per_booking
+                ON pay(booking_id)
+                WHERE status IN ('CHO_THANH_TOAN','THANH_CONG')
+            """)
+    conn.commit()
+
+
+def _refresh_runtime_triggers(conn: sqlite3.Connection) -> None:
+    """Refresh changed business-rule triggers on an already initialized database."""
+    for trigger in (
+        "trg_booking_bi_validate", "trg_booking_bu_validate",
+        "trg_pay_bi_validate", "trg_pay_bu_validate",
+        "trg_pay_au_refund_timestamp",
+    ):
+        conn.execute(f'DROP TRIGGER IF EXISTS "{trigger}"')
+    conn.commit()
+    conn.executescript(_read_sql(SQLITE_DIR / "triggers.sql"))
     conn.commit()
 
 
@@ -98,10 +191,21 @@ def initialize_database() -> None:
                     f"Database {DB_PATH} chưa khởi tạo đầy đủ (thiếu: {', '.join(missing)}). "
                     "Hãy sao lưu file rồi khởi tạo lại database."
                 )
+            # Back up the exact existing file before adding columns. SQLite's
+            # backup API includes committed WAL content and leaves the source intact.
+            probe = sqlite3.connect(DB_PATH, timeout=30)
+            try:
+                needs_column_upgrade = _runtime_columns_missing(probe)
+            finally:
+                probe.close()
+            if needs_column_upgrade:
+                _backup_before_runtime_upgrade(DB_PATH)
+
             upgrade_conn = sqlite3.connect(DB_PATH, timeout=30)
             try:
                 _ensure_runtime_columns(upgrade_conn)
                 _refresh_reporting_views(upgrade_conn)
+                _refresh_runtime_triggers(upgrade_conn)
                 upgrade_conn.commit()
             finally:
                 upgrade_conn.close()
@@ -565,17 +669,39 @@ def _call_procedure(conn, name, args, dictionary):
         elif name == "sp_thong_ke_doanh_thu":
             start,end=args
             if str(end)<str(start): _raise("Ngay ket thuc phai lon hon hoac bang ngay bat dau")
+            # Receipt and refund dates represent different cash-flow events.
+            receipt_window = "status IN ('THANH_CONG','HOAN_TIEN') AND ngay_thanh_toan>=? AND ngay_thanh_toan<date(?,'+1 day')"
+            refund_window = "status='HOAN_TIEN' AND ngay_hoan_tien IS NOT NULL AND ngay_hoan_tien>=? AND ngay_hoan_tien<date(?,'+1 day')"
             result_sets=[_rows(conn,"""SELECT ? AS tu_ngay,? AS den_ngay,
-                COALESCE(SUM(CASE WHEN status='THANH_CONG' THEN so_tien ELSE 0 END),0) AS tong_tien_thanh_cong,
-                COALESCE(SUM(CASE WHEN status='HOAN_TIEN' THEN so_tien ELSE 0 END),0) AS tong_tien_hoan,
-                COALESCE(SUM(CASE WHEN status='THANH_CONG' THEN so_tien ELSE 0 END),0) AS doanh_thu_thuc_thu,
-                COALESCE(SUM(status='THANH_CONG'),0) AS so_giao_dich_thanh_cong,
-                COALESCE(SUM(status='HOAN_TIEN'),0) AS so_giao_dich_hoan_tien FROM pay
-                WHERE ngay_thanh_toan>=? AND ngay_thanh_toan<date(?,'+1 day')""",(str(start),str(end),str(start),str(end))),
-                _rows(conn,"""SELECT method AS phuong_thuc_thanh_toan,
-                SUM(CASE WHEN status='THANH_CONG' THEN so_tien ELSE 0 END) AS doanh_thu_thuc_thu,
-                COALESCE(SUM(status='THANH_CONG'),0) AS so_giao_dich_thanh_cong FROM pay
-                WHERE ngay_thanh_toan>=? AND ngay_thanh_toan<date(?,'+1 day') GROUP BY method ORDER BY doanh_thu_thuc_thu DESC""",(str(start),str(end))),
+                COALESCE(SUM(CASE WHEN loai_dong_tien='THU' THEN so_tien ELSE 0 END),0) AS tong_tien_thu_vao,
+                COALESCE(SUM(CASE WHEN loai_dong_tien='THU' THEN so_tien ELSE 0 END),0) AS tong_tien_thanh_cong,
+                COALESCE(SUM(CASE WHEN loai_dong_tien='HOAN' THEN so_tien ELSE 0 END),0) AS tong_tien_hoan,
+                COALESCE(SUM(CASE WHEN loai_dong_tien='THU' THEN so_tien ELSE 0 END),0)
+                  - COALESCE(SUM(CASE WHEN loai_dong_tien='HOAN' THEN so_tien ELSE 0 END),0) AS doanh_thu_thuc_thu,
+                COALESCE(SUM(CASE WHEN loai_dong_tien='THU' THEN 1 ELSE 0 END),0) AS so_giao_dich_thanh_cong,
+                COALESCE(SUM(CASE WHEN loai_dong_tien='HOAN' THEN 1 ELSE 0 END),0) AS so_giao_dich_hoan_tien,
+                (SELECT COALESCE(SUM(so_tien),0) FROM pay WHERE status='HOAN_TIEN' AND ngay_hoan_tien IS NULL) AS tong_tien_hoan_chua_ro_ngay,
+                (SELECT COUNT(*) FROM pay WHERE status='HOAN_TIEN' AND ngay_hoan_tien IS NULL) AS so_giao_dich_hoan_chua_ro_ngay
+                FROM (
+                    SELECT so_tien,'THU' AS loai_dong_tien FROM pay WHERE """+receipt_window+"""
+                    UNION ALL
+                    SELECT so_tien,'HOAN' AS loai_dong_tien FROM pay WHERE """+refund_window+"""
+                ) AS movements""",
+                (str(start),str(end),str(start),str(end),str(start),str(end))),
+                _rows(conn,"""SELECT phuong_thuc_thanh_toan,
+                    SUM(tien_thu_vao) AS tong_tien_thu_vao,
+                    SUM(tien_hoan) AS tong_tien_hoan,
+                    SUM(tien_thu_vao)-SUM(tien_hoan) AS doanh_thu_thuc_thu,
+                    SUM(so_giao_dich_thu) AS so_giao_dich_thanh_cong,
+                    SUM(so_giao_dich_hoan) AS so_giao_dich_hoan_tien
+                    FROM (
+                      SELECT method AS phuong_thuc_thanh_toan,so_tien AS tien_thu_vao,0 AS tien_hoan,1 AS so_giao_dich_thu,0 AS so_giao_dich_hoan
+                      FROM pay WHERE """+receipt_window+"""
+                      UNION ALL
+                      SELECT method,0,so_tien,0,1 FROM pay WHERE """+refund_window+"""
+                    ) AS method_movements
+                    GROUP BY phuong_thuc_thanh_toan ORDER BY doanh_thu_thuc_thu DESC""",
+                    (str(start),str(end),str(start),str(end))),
                 _rows(conn,"SELECT COUNT(*) AS so_booking_hoan_thanh FROM booking WHERE trang_thai='HOAN_THANH' AND ngay_tra>=? AND ngay_tra<date(?,'+1 day')",(str(start),str(end)))]
         elif name == "sp_them_khach_hang":
             vals=[str(x).strip() for x in args[:3]]
@@ -594,11 +720,12 @@ def _call_procedure(conn, name, args, dictionary):
             conn.raw.execute("UPDATE phong SET so_phong=?,loai_phong_id=?,trang_thai=? WHERE id=?",(str(room_no).strip(),type_id,status,rid))
             result_sets=[_rows(conn,"SELECT id AS phong_id,so_phong,loai_phong_id,trang_thai FROM phong WHERE id=?",(rid,))]
         elif name == "sp_hoan_tien":
-            pid=int(args[0]); p=_one(conn,"SELECT status FROM pay WHERE id=?",(pid,))
+            pid=int(args[0]); reason=(str(args[1]).strip()[:500] or None) if len(args)>1 and args[1] is not None else None
+            p=_one(conn,"SELECT status FROM pay WHERE id=?",(pid,))
             if not p: _raise("Giao dich thanh toan khong ton tai")
             if p["status"]!="THANH_CONG": _raise("Chi hoan tien cho giao dich da THANH_CONG")
-            conn.raw.execute("UPDATE pay SET status='HOAN_TIEN' WHERE id=?",(pid,))
-            result_sets=[_rows(conn,"SELECT id AS pay_id,booking_id,so_tien,method,status AS trang_thai_thanh_toan FROM pay WHERE id=?",(pid,))]
+            conn.raw.execute("UPDATE pay SET status='HOAN_TIEN',ly_do_hoan_tien=? WHERE id=?",(reason,pid))
+            result_sets=[_rows(conn,"SELECT id AS pay_id,booking_id,so_tien,method,status AS trang_thai_thanh_toan,ngay_hoan_tien,ly_do_hoan_tien FROM pay WHERE id=?",(pid,))]
         elif name == "sp_xac_nhan_thanh_toan":
             pid=int(args[0]); p=_one(conn,"SELECT status FROM pay WHERE id=?",(pid,))
             if not p: _raise("Giao dich thanh toan khong ton tai")

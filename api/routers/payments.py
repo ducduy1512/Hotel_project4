@@ -34,6 +34,8 @@ def get_payment_by_id(cursor, payment_id: int):
             py.so_tien,
             py.method,
             py.status,
+            py.ngay_hoan_tien,
+            py.ly_do_hoan_tien,
             py.tien_phong_ap_dung,
             py.tien_phu_phi_mua_cao_diem,
             py.ap_dung_mua_cao_diem,
@@ -152,6 +154,8 @@ def get_payments(db=Depends(get_db)):
                 py.so_tien,
                 py.method,
                 py.status,
+                py.ngay_hoan_tien,
+                py.ly_do_hoan_tien,
                 py.tien_phong_ap_dung,
                 py.tien_phu_phi_mua_cao_diem,
                 py.ap_dung_mua_cao_diem,
@@ -369,6 +373,20 @@ def update_payment(payment_id: int, data: PaymentUpdate, db=Depends(get_db)):
                 detail=f"Không thể chuyển trạng thái từ {old_status} sang {new_status}.",
             )
 
+        refund_reason = update_data.get("ly_do_hoan_tien")
+        if refund_reason is not None:
+            refund_reason = str(refund_reason).strip() or None
+        if refund_reason is not None and new_status != "HOAN_TIEN":
+            raise HTTPException(
+                status_code=422,
+                detail="Chỉ được ghi lý do khi chuyển giao dịch sang HOAN_TIEN.",
+            )
+        if new_status == "HOAN_TIEN" and old_status != "THANH_CONG":
+            raise HTTPException(
+                status_code=409,
+                detail="Chỉ được hoàn tiền cho giao dịch đang ở trạng thái THANH_CONG.",
+            )
+
         if new_status == "THANH_CONG" and old_status != "THANH_CONG":
             cursor.execute(
                 "SELECT id, tong_tien FROM hoadon WHERE pay_id = %s",
@@ -391,10 +409,16 @@ def update_payment(payment_id: int, data: PaymentUpdate, db=Depends(get_db)):
                 raise HTTPException(status_code=409, detail="Không thể thanh toán Booking đã hủy.")
 
         if new_status != old_status:
-            cursor.execute(
-                "UPDATE pay SET status = %s WHERE id = %s",
-                (new_status, payment_id),
-            )
+            if new_status == "HOAN_TIEN":
+                cursor.execute(
+                    "UPDATE pay SET status = %s, ly_do_hoan_tien = %s WHERE id = %s",
+                    (new_status, refund_reason, payment_id),
+                )
+            else:
+                cursor.execute(
+                    "UPDATE pay SET status = %s WHERE id = %s",
+                    (new_status, payment_id),
+                )
 
         db.commit()
         updated = get_payment_by_id(cursor, payment_id)

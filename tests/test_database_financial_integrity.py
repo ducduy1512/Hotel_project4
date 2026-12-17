@@ -25,44 +25,47 @@ def _call(cursor, name, args):
             result.close()
 
 
-def test_full_refund_is_reported_separately_and_never_subtracted_twice(monkeypatch, tmp_path):
+def test_full_refund_records_event_date_reason_and_is_not_double_counted(monkeypatch, tmp_path):
     _fresh_db(monkeypatch, tmp_path)
     conn = database.get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT so_tien, status FROM pay WHERE id=1")
+        cursor.execute("SELECT so_tien, status, ngay_thanh_toan FROM pay WHERE id=1")
         before = cursor.fetchone()
         assert before["status"] == "THANH_CONG"
         refund_amount = before["so_tien"]
 
-        _call(cursor, "sp_hoan_tien", [1])
+        _call(cursor, "sp_hoan_tien", [1, "Khách yêu cầu hoàn toàn bộ giao dịch"])
 
-        cursor.execute("SELECT status FROM pay WHERE id=1")
-        assert cursor.fetchone()["status"] == "HOAN_TIEN"
+        cursor.execute("SELECT status, ngay_hoan_tien, ly_do_hoan_tien FROM pay WHERE id=1")
+        refunded = cursor.fetchone()
+        assert refunded["status"] == "HOAN_TIEN"
+        assert refunded["ngay_hoan_tien"] is not None
+        assert refunded["ly_do_hoan_tien"] == "Khách yêu cầu hoàn toàn bộ giao dịch"
 
-        summary_sets = _call(cursor, "sp_thong_ke_doanh_thu", ["2026-11-10", "2026-11-10"])
-        summary = summary_sets[0][0]
-        assert summary["tong_tien_hoan"] == refund_amount
-        assert summary["doanh_thu_thuc_thu"] == 1_150_000
-        assert summary["doanh_thu_thuc_thu"] >= 0
+        payment_day = str(before["ngay_thanh_toan"])[:10]
+        refund_day = str(refunded["ngay_hoan_tien"])[:10]
+        receipt_sets = _call(cursor, "sp_thong_ke_doanh_thu", [payment_day, payment_day])
+        receipt_summary = receipt_sets[0][0]
+        assert receipt_summary["tong_tien_thanh_cong"] >= refund_amount
+        assert receipt_summary["tong_tien_hoan"] == (refund_amount if refund_day == payment_day else 0)
+        assert receipt_summary["doanh_thu_thuc_thu"] == (
+            receipt_summary["tong_tien_thanh_cong"] - receipt_summary["tong_tien_hoan"]
+        )
 
-        method_rows = summary_sets[1]
-        assert all(row["doanh_thu_thuc_thu"] >= 0 for row in method_rows)
+        if refund_day != payment_day:
+            refund_sets = _call(cursor, "sp_thong_ke_doanh_thu", [refund_day, refund_day])
+            refund_summary = refund_sets[0][0]
+            assert refund_summary["tong_tien_hoan"] == refund_amount
+            assert refund_summary["doanh_thu_thuc_thu"] <= 0
 
-        cursor.execute("""SELECT SUM(CASE WHEN status='THANH_CONG' THEN so_tien ELSE 0 END)
-                           AS doanh_thu, SUM(CASE WHEN status='HOAN_TIEN' THEN so_tien ELSE 0 END)
-                           AS tien_hoan FROM pay
-                           WHERE ngay_thanh_toan >= '2026-11-10'
-                             AND ngay_thanh_toan < '2026-11-11'""")
-        totals = cursor.fetchone()
-        assert totals["doanh_thu"] == summary["doanh_thu_thuc_thu"]
-        assert totals["tien_hoan"] == summary["tong_tien_hoan"]
-
+        # The immutable invoice remains as the historical amount billed, while
+        # the customer-level net cash position of a fully-refunded Pay is zero.
         cursor.execute("SELECT tien_thuc_thu FROM v_chi_tiet_booking WHERE booking_id=1")
         assert cursor.fetchone()["tien_thuc_thu"] == 0
 
         with pytest.raises(sqlite3.IntegrityError, match="Chi hoan tien"):
-            _call(cursor, "sp_hoan_tien", [1])
+            _call(cursor, "sp_hoan_tien", [1, "Hoàn lần hai"])
     finally:
         cursor.close()
         conn.close()
