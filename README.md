@@ -82,3 +82,16 @@ Bài kiểm thử hồi quy: `tests/test_customer_booking_service_total.py` xác
 ## Báo cáo doanh thu Admin
 
 Báo cáo hiển thị chi tiết theo từng giao dịch Pay/hóa đơn: khách hàng, phòng, ngày tạo Booking, ngày nhận/trả phòng, ngày thanh toán, phương thức, tiền phòng, phụ phí mùa cao điểm, tiền dịch vụ và tổng hóa đơn. Bộ lọc áp dụng theo ngày thanh toán. Xem `ADMIN_REVENUE_REPORT_UPDATE.md` để biết cấu trúc và lưu ý khi nâng cấp database hiện có.
+
+## Tình trạng nghiệm thu tài chính và Database (17/12/2026)
+
+Bản cập nhật hiện có test hồi quy cho Booking create/update/cancel và chống chồng lịch (bao gồm concurrency), tổng dịch vụ vào hóa đơn, chống thanh toán/hoàn tiền trùng, doanh thu tách ngày thu và ngày hoàn, Customer ownership, migration database cũ và SePay webhook retry. Chạy `python -m pytest -q` để chạy bộ test; biên bản chi tiết nằm tại `docs/GIAI_DOAN_1_2_KIEM_THU_NGHIEM.md`.
+
+**Chưa nghiệm thu cuối cùng Giai đoạn 1–2:** dữ liệu lịch sử còn các Booking hoàn thành trước ngày trả phòng, Booking #23 có giá phòng/phụ phí bằng 0, Pay #11 thiếu ngày/lý do hoàn và hóa đơn liên kết; cả 27 Booking cũ đang thiếu `ngay_dat`; ngoài ra script MySQL mới được kiểm tra tĩnh chứ chưa thực thi trên MySQL Server. Dùng `sqlite_database/finance_reconciliation_audit.sql` trên bản sao DB để đối soát. Không tự sửa sổ tài chính lịch sử nếu chưa có chứng từ.
+
+Script `hotel_management_8_tables.sql` ghi rõ yêu cầu **MySQL 8.0.16+**. Ứng dụng đang chạy bằng SQLite; kiểm thử MySQL phải thực hiện riêng trên một MySQL Server tương thích.
+
+
+## Nâng cấp Dashboard Admin / Customer (17/12/2026)
+
+Giao diện HTML5 hiện có Dashboard Admin mới với 6 chỉ số vận hành, tổng hợp trạng thái Booking/phòng, thao tác nhanh, Booking và Pay gần đây. Customer Portal có tổng quan Booking, Booking đang xử lý, số hóa đơn và Booking sắp tới; thông tin lấy từ các API customer-scoped hiện hữu. Sidebar được chia nhóm theo vai trò, có menu responsive cho màn hình nhỏ. Không thay đổi schema hoặc nghiệp vụ, không thay đổi các trang Tkinter, và giữ nguyên tìm kiếm Booking trong báo cáo doanh thu. Xem `docs/UI_DASHBOARD_ADMIN_CUSTOMER_UPGRADE.md`.

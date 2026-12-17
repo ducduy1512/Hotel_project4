@@ -8,7 +8,7 @@ const cfg = {
  customers:{title:'Quản lý khách hàng',endpoint:'/api/customers/',singular:'khách hàng',id:'id',columns:[['id','Mã'],['ho_ten','Họ tên'],['cccd','CCCD'],['sdt','Số điện thoại']],fields:[['ho_ten','Họ tên','text',true],['cccd','CCCD','text',true],['sdt','Số điện thoại','text',true]]},
  'room-types':{title:'Quản lý loại phòng',endpoint:'/api/room-types/',singular:'loại phòng',id:'id',columns:[['id','Mã'],['ten','Tên loại'],['gia_co_ban','Giá cơ bản'],['suc_chua','Sức chứa']],fields:[['ten','Tên loại phòng','text',true],['gia_co_ban','Giá cơ bản (VNĐ)','number',true],['suc_chua','Sức chứa','number',true]]},
  rooms:{title:'Quản lý phòng',endpoint:'/api/rooms/',singular:'phòng',id:'id',columns:[['id','Mã'],['so_phong','Số phòng'],['ten_loai_phong','Loại phòng'],['trang_thai','Trạng thái']],fields:[['so_phong','Số phòng','text',true],['loai_phong_id','Loại phòng','select:roomtypes',true],['trang_thai','Trạng thái','select:roomstatus',true]]},
- bookings:{title:'Quản lý Booking',endpoint:'/api/bookings/',singular:'booking',id:'id',columns:[['id','Booking'],['so_phong','Phòng'],['ho_ten','Khách hàng'],['ngay_nhan','Ngày nhận'],['ngay_tra','Ngày trả'],['trang_thai','Trạng thái'],['tien_phong_du_kien','Tiền phòng'],['tien_phu_phi_mua_cao_diem','Phụ phí']],fields:[['phong_id','Phòng','select:rooms',true],['khach_id','Khách hàng','select:customers',true],['ngay_nhan','Ngày nhận','date',true],['ngay_tra','Ngày trả','date',true]]},
+ bookings:{title:'Quản lý Booking',endpoint:'/api/bookings/',singular:'booking',id:'id',columns:[['id','Booking'],['so_phong','Phòng'],['ho_ten','Khách hàng'],['ngay_nhan','Ngày nhận'],['ngay_tra','Ngày trả'],['trang_thai','Trạng thái'],['tien_phong_du_kien','Tiền phòng'],['tien_phu_phi_mua_cao_diem','Phụ phí'],['tong_tien_dich_vu','Dịch vụ'],['tong_tien_du_kien','Tổng dự kiến']],fields:[['phong_id','Phòng','select:rooms',true],['khach_id','Khách hàng','select:customers',true],['ngay_nhan','Ngày nhận','date',true],['ngay_tra','Ngày trả','date',true]]},
  'peak-seasons':{title:'Quản lý mùa cao điểm',endpoint:'/api/peak-seasons/',singular:'mùa cao điểm',id:'id',columns:[['id','Mã'],['so_phong','Phòng'],['tu_ngay','Từ ngày'],['den_ngay','Đến ngày'],['he_so_gia','Phụ thu']],fields:[['phong_id','Phòng','select:rooms',true],['tu_ngay','Từ ngày','date',true],['den_ngay','Đến ngày','date',true],['he_so_gia','Tỷ lệ phụ thu','select:rates',true]]},
  services:{title:'Quản lý dịch vụ',endpoint:'/api/services/',singular:'dịch vụ',id:'id',columns:[['id','Mã'],['ten','Dịch vụ'],['loai_dichvu','Loại'],['nhom_dich_vu','Nhóm'],['don_gia','Đơn giá'],['don_vi_tinh','Đơn vị'],['so_luong','SL mặc định'],['dang_hoat_dong','Kinh doanh'],['pham_vi','Phạm vi'],['so_phong','Phòng']],fields:[['loai_dichvu','Loại dịch vụ','select:servicetypes',true],['nhom_dich_vu','Nhóm dịch vụ','select:servicegroups',true],['ten','Tên dịch vụ','text',true],['don_gia','Đơn giá (VNĐ)','number',true],['don_vi_tinh','Đơn vị tính','text',true],['so_luong','Số lượng mặc định','number',true],['dang_hoat_dong','Trạng thái danh mục','select:active',true],['phong_id','Phòng (chỉ dùng cho dịch vụ mặc định)','select:rooms',false],['booking_id','Booking (dịch vụ phát sinh)','number',false]]},
  payments:{title:'Quản lý thanh toán',endpoint:'/api/payments/',singular:'thanh toán',id:'id',columns:[['id','Pay'],['booking_id','Booking'],['ngay_thanh_toan','Ngày thanh toán'],['tien_phong_ap_dung','Tiền phòng'],['tien_dich_vu','Tiền dịch vụ'],['tien_phu_phi_mua_cao_diem','Phụ phí mùa cao điểm'],['so_tien','Tổng Pay'],['method','Phương thức'],['status','Trạng thái']],fields:[['ngay_thanh_toan','Ngày thanh toán','datetime-local',false],['method','Phương thức','select:methods',false],['status','Trạng thái','select:paystatus',true]]},
@@ -20,13 +20,100 @@ function toast(msg,type='success'){const el=document.createElement('div');el.cla
 function money(v){if(v===null||v===undefined||v==='')return '—';return new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND',maximumFractionDigits:0}).format(Number(v));}
 function dateText(v){if(!v)return '—';return String(v).replace('T',' ').replace('Z','').slice(0,16)}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function badge(v){const s=String(v??'');let c='';if(['THANH_CONG','DA_XAC_NHAN','HOAN_THANH','SAN_SANG'].includes(s))c='green';else if(['CHO_THANH_TOAN','CHO_XAC_NHAN','DANG_O'].includes(s))c='orange';else if(['DA_HUY','THAT_BAI','BAO_TRI'].includes(s))c='red';else c='blue';return `<span class="badge ${c}">${esc(s.replaceAll('_',' '))}</span>`;}
+const statusLabel = {SAN_SANG:'Sẵn sàng',DANG_SU_DUNG:'Đang sử dụng',BAO_TRI:'Bảo trì',CHO_XAC_NHAN:'Chờ xác nhận',DA_XAC_NHAN:'Đã xác nhận',DANG_O:'Đang lưu trú',HOAN_THANH:'Hoàn thành',DA_HUY:'Đã hủy',CHO_THANH_TOAN:'Chờ thanh toán',THANH_CONG:'Thành công',THAT_BAI:'Thất bại',HOAN_TIEN:'Hoàn tiền'};
+function badge(v){const s=String(v??'');let c='';if(['THANH_CONG','DA_XAC_NHAN','HOAN_THANH','SAN_SANG'].includes(s))c='green';else if(['CHO_THANH_TOAN','CHO_XAC_NHAN','DANG_O','DANG_SU_DUNG'].includes(s))c='orange';else if(['DA_HUY','THAT_BAI','BAO_TRI'].includes(s))c='red';else c='blue';return `<span class="badge ${c}">${esc(statusLabel[s]||s.replaceAll('_',' '))}</span>`;}
 function authScreen(mode='login'){const reg=mode==='register';$('#app').innerHTML=`<div class="auth-wrap"><section class="auth-visual"><div class="brand"><span class="brand-mark">⌂</span><div>HOTEL<br><small>MANAGEMENT SYSTEM</small></div></div><div class="hero-copy"><div class="eyebrow">Hospitality, thoughtfully managed</div><h1>Không gian nghỉ dưỡng, trải nghiệm trọn vẹn.</h1><p>Nền tảng quản lý khách sạn tích hợp đặt phòng, dịch vụ, thanh toán và báo cáo trên một hệ thống thống nhất.</p></div><div class="hero-foot">HOTEL MANAGEMENT SYSTEM · Database Project</div></section><section class="auth-panel"><form id="auth-form" class="auth-card"><div class="eyebrow">WELCOME ${reg?'NEW MEMBER':'BACK'}</div><h2>${reg?'Tạo tài khoản':'Đăng nhập'}</h2><p class="sub">${reg?'Đăng ký tài khoản khách hàng để đặt phòng trực tuyến.':'Đăng nhập để tiếp tục sử dụng hệ thống.'}</p>${reg?`<div class="field"><label>Họ và tên</label><input name="full_name" required minlength="2"></div><div class="field"><label>CCCD</label><input name="cccd" required minlength="9"></div><div class="field"><label>Số điện thoại</label><input name="sdt" required minlength="9"></div>`:''}<div class="field"><label>Tên đăng nhập</label><input name="username" autocomplete="username" required minlength="${reg?3:1}"></div><div class="field"><label>Mật khẩu</label><input name="password" type="password" autocomplete="${reg?'new-password':'current-password'}" required minlength="${reg?6:1}"></div><button class="btn btn-primary" type="submit">${reg?'Đăng ký tài khoản':'Đăng nhập'} <span>→</span></button><div class="auth-switch">${reg?'Đã có tài khoản?':'Chưa có tài khoản?'} <button class="link-btn" type="button" id="auth-switch">${reg?'Đăng nhập':'Đăng ký khách hàng'}</button></div></form></section></div>`;$('#auth-switch').onclick=()=>authScreen(reg?'login':'register');$('#auth-form').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget));try{const r=await api(reg?'/api/auth/register':'/api/auth/login',{method:'POST',body:JSON.stringify(d)});if(reg){toast('Đăng ký thành công. Hãy đăng nhập.');authScreen('login');return;}state.token=r.access_token;state.user=r.user;localStorage.setItem('hotel_token',state.token);localStorage.setItem('hotel_user',JSON.stringify(state.user));renderShell();}catch(err){toast(err.message,'error');}};}
-function renderShell(){if(!state.token||!state.user){authScreen();return;}const admin=state.user.role==='ADMIN';if(!admin&&!['customer-home','my-bookings','my-invoices'].includes(state.page))state.page='customer-home';if(admin&&['customer-home','my-bookings','my-invoices'].includes(state.page))state.page='dashboard';const menus=admin?navItems:[['customer-home','Đặt phòng','⌂'],['my-bookings','Booking của tôi','▤'],['my-invoices','Hóa đơn của tôi','▧']];$('#app').innerHTML=`<div class="layout"><aside class="sidebar" id="sidebar"><div class="side-brand"><span class="brand-mark">⌂</span><div><strong>HOTEL</strong><small>MANAGEMENT SYSTEM</small></div></div><div class="nav-label">MENU CHỨC NĂNG</div><nav class="nav">${menus.map(([k,t,i])=>`<button data-page="${k}" class="${state.page===k?'active':''}"><span class="nav-icon">${i}</span>${t}</button>`).join('')}</nav><div class="side-bottom">HOTEL MANAGEMENT<br>Database Management Project<br><span style="color:#587b99">REST API · HTML5 Interface</span></div></aside><section class="main"><header class="topbar"><div style="display:flex;align-items:center;gap:12px"><button class="btn btn-secondary menu-toggle" id="menu-toggle">☰</button><div class="top-title">${admin?'Hotel Management':'Customer Portal'}</div></div><div class="top-right"><div class="user-chip"><div class="avatar">${esc((state.user.full_name||'U')[0].toUpperCase())}</div><span class="name">${esc(state.user.full_name||state.user.username)}</span><span class="badge blue">${admin?'ADMIN':'CUSTOMER'}</span></div><button class="btn btn-outline btn-sm" id="logout">Đăng xuất</button></div></header><div class="content" id="content"><div class="loading-line">Đang tải dữ liệu…</div></div></section></div>`;$$('[data-page]').forEach(b=>b.onclick=()=>go(b.dataset.page));$('#logout').onclick=logout;$('#menu-toggle')?.addEventListener('click',()=>$('#sidebar').classList.toggle('open'));go(state.page||(admin?'dashboard':'customer-home'));}
+function renderShell(){
+ if(!state.token||!state.user){authScreen();return;}
+ const admin=state.user.role==='ADMIN';
+ if(!admin&&!['customer-home','my-bookings','my-invoices'].includes(state.page))state.page='customer-home';
+ if(admin&&['customer-home','my-bookings','my-invoices'].includes(state.page))state.page='dashboard';
+ const adminGroups=[
+  {label:'TỔNG QUAN',items:[navItems[0]]},
+  {label:'VẬN HÀNH',items:[navItems[1],navItems[2],navItems[3],navItems[4]]},
+  {label:'DANH MỤC',items:[navItems[5],navItems[6]]},
+  {label:'TÀI CHÍNH',items:[navItems[7],navItems[8],navItems[9]]}
+ ];
+ const customerGroups=[{label:'KHÔNG GIAN CỦA BẠN',items:[['customer-home','Tổng quan & đặt phòng','⌂'],['my-bookings','Booking của tôi','▤'],['my-invoices','Hóa đơn của tôi','▧']]}];
+ const groups=admin?adminGroups:customerGroups;
+ const displayName=state.user.full_name||state.user.username||'Người dùng';
+ const todayLabel=new Intl.DateTimeFormat('vi-VN',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}).format(new Date());
+ $('#app').innerHTML=`<div class="layout">
+  <aside class="sidebar" id="sidebar">
+   <div class="side-brand"><span class="brand-mark">⌂</span><div><strong>HOTEL</strong><small>MANAGEMENT SYSTEM</small></div></div>
+   <div class="side-workspace"><span class="workspace-dot"></span><div><b>${admin?'Khu vực quản trị':'Cổng khách hàng'}</b><small>${admin?'Quản lý vận hành':'Đặt phòng & theo dõi lưu trú'}</small></div></div>
+   ${groups.map(group=>`<div class="nav-group"><div class="nav-label">${group.label}</div><nav class="nav">${group.items.map(([k,t,i])=>`<button data-page="${k}" class="${state.page===k?'active':''}"><span class="nav-icon">${i}</span><span>${t}</span>${state.page===k?'<span class="nav-current">●</span>':''}</button>`).join('')}</nav></div>`).join('')}
+   <div class="side-bottom"><span class="side-bottom-mark">●</span><div><b>HOTEL MANAGEMENT</b><small>REST API · HTML5 Interface</small></div></div>
+  </aside>
+  <button class="sidebar-backdrop" id="sidebar-backdrop" aria-label="Đóng menu"></button>
+  <section class="main">
+   <header class="topbar">
+    <div class="topbar-left"><button class="btn btn-secondary menu-toggle" id="menu-toggle" aria-label="Mở menu">☰</button><div><div class="top-title">${admin?'Hotel Management':'Customer Portal'}</div><div class="top-date">${todayLabel}</div></div></div>
+    <div class="top-right"><div class="user-chip"><div class="avatar">${esc(displayName.trim().charAt(0).toUpperCase())}</div><span class="user-meta"><b class="name">${esc(displayName)}</b><small>${admin?'Quản trị viên':'Tài khoản khách hàng'}</small></span><span class="badge ${admin?'blue':'green'}">${admin?'ADMIN':'CUSTOMER'}</span></div><button class="btn btn-outline btn-sm logout-btn" id="logout"><span>↗</span> Đăng xuất</button></div>
+   </header>
+   <div class="content" id="content"><div class="loading-line">Đang tải dữ liệu…</div></div>
+  </section>
+ </div>`;
+ $$('[data-page]').forEach(b=>b.onclick=()=>go(b.dataset.page));
+ $('#logout').onclick=logout;
+ const closeMenu=()=>$('#sidebar')?.classList.remove('open');
+ $('#menu-toggle')?.addEventListener('click',()=>$('#sidebar').classList.toggle('open'));
+ $('#sidebar-backdrop')?.addEventListener('click',closeMenu);
+ go(state.page||(admin?'dashboard':'customer-home'));
+}
 function logout(){state.token='';state.user=null;localStorage.removeItem('hotel_token');localStorage.removeItem('hotel_user');state.page='dashboard';authScreen();}
 function go(p){state.page=p;$$('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));$('#sidebar')?.classList.remove('open');if(p==='dashboard')dashboard();else if(cfg[p])listPage(p);else if(p==='reports')reportsPage();else if(p==='customer-home')customerHome();else if(p==='my-bookings')myBookings();else if(p==='my-invoices')myInvoices();}
-async function dashboard(){const c=$('#content');c.innerHTML=`<div class="page-heading"><div><div class="eyebrow">OVERVIEW</div><h1>Tổng quan hoạt động</h1><p>Cập nhật dữ liệu vận hành khách sạn theo thời gian thực.</p></div></div><div class="stats-grid">${[1,2,3,4].map(()=>'<div class="stat-card"><div class="loading-line">…</div></div>').join('')}</div><div class="grid two-col"><div class="panel"><h3 class="panel-title">Booking gần đây</h3><div id="recent-bookings" class="loading-line">Đang tải…</div></div><div class="panel"><h3 class="panel-title">Tình trạng phòng</h3><div id="room-state" class="loading-line">Đang tải…</div></div></div>`;try{const [b,r,k,p,i]=await Promise.all([api('/api/bookings/'),api('/api/rooms/'),api('/api/customers/'),api('/api/payments/'),api('/api/invoices/')]);const payments=p.payments||[];const totalRevenue=payments.filter(x=>x.status==='THANH_CONG').reduce((s,x)=>s+Number(x.so_tien||0),0);$('.stats-grid').innerHTML=[['Tổng phòng',r.length,'▣','Đang quản lý'],['Booking',b.length,'▤','Tất cả trạng thái'],['Khách hàng',k.length,'♙','Hồ sơ khách'],['Doanh thu đã thu',money(totalRevenue),'₫','Giao dịch thành công']].map(([l,v,ic,n])=>`<div class="stat-card"><div class="stat-top"><span class="stat-label">${l}</span><span class="stat-icon">${ic}</span></div><div class="stat-value">${v}</div><div class="stat-note">${n}</div></div>`).join('');$('#recent-bookings').innerHTML=miniTable(b.slice(0,6),[['id','Booking'],['so_phong','Phòng'],['ho_ten','Khách'],['trang_thai','Trạng thái']]);const counts={SAN_SANG:0,DANG_SU_DUNG:0,BAO_TRI:0};r.forEach(x=>counts[x.trang_thai]=(counts[x.trang_thai]||0)+1);$('#room-state').innerHTML=Object.entries(counts).map(([k,v])=>`<div style="display:flex;justify-content:space-between;padding:13px 2px;border-bottom:1px solid var(--line)">${badge(k)}<b>${v} phòng</b></div>`).join('')+`<p class="muted" style="font-size:12px">${i.invoices?.length||0} hóa đơn đã phát hành</p>`;}catch(e){c.insertAdjacentHTML('beforeend',`<p class="badge red">${esc(e.message)}</p>`);}}
-function miniTable(rows,cols){if(!rows.length)return '<div class="empty">Chưa có dữ liệu</div>';return `<div class="table-scroll"><table><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(([k])=>`<td>${k==='trang_thai'||k==='status'?badge(r[k]):esc(r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;}
+async function dashboard(){
+ const c=$('#content');
+ c.innerHTML=`<section class="admin-hero"><div><div class="eyebrow">HOTEL OPERATIONS · OVERVIEW</div><h1>Chào mừng trở lại, ${esc(state.user.full_name||'Quản trị viên')}!</h1><p>Theo dõi hoạt động phòng, Booking và giao dịch trên cùng một màn hình.</p></div><div class="admin-hero-actions"><span class="live-indicator"><i></i> Dữ liệu từ API</span><button class="btn btn-light" id="dashboard-refresh">↻ Làm mới dữ liệu</button></div></section>
+ <div class="dashboard-section-head"><div><span class="eyebrow">TỔNG QUAN HỆ THỐNG</span><h2>Chỉ số vận hành</h2></div><span class="dashboard-caption">Số liệu lấy từ dữ liệu hiện có</span></div>
+ <div class="stats-grid admin-stats-grid" id="admin-stats">${Array.from({length:6},()=>'<div class="stat-card"><div class="loading-line">Đang tải…</div></div>').join('')}</div>
+ <div class="quick-actions-panel"><div><span class="eyebrow">THAO TÁC NHANH</span><h3>Truy cập chức năng</h3></div><div class="quick-actions"><button class="quick-action" data-dashboard-go="bookings"><span>▤</span><b>Quản lý Booking</b><small>Xem và xử lý đặt phòng</small></button><button class="quick-action" data-dashboard-go="rooms"><span>▣</span><b>Quản lý phòng</b><small>Cập nhật trạng thái phòng</small></button><button class="quick-action" data-dashboard-go="customers"><span>♙</span><b>Khách hàng</b><small>Tra cứu hồ sơ khách</small></button><button class="quick-action" data-dashboard-go="reports"><span>▥</span><b>Báo cáo doanh thu</b><small>Đối chiếu giao dịch</small></button></div></div>
+ <div class="grid dashboard-main-grid">
+  <section class="panel dashboard-panel"><div class="panel-head"><div><span class="eyebrow">BOOKING</span><h3 class="panel-title">Trạng thái đặt phòng</h3></div><button class="btn btn-outline btn-sm" data-dashboard-go="bookings">Xem Booking</button></div><div id="booking-state" class="status-breakdown loading-line">Đang tải…</div></section>
+  <section class="panel dashboard-panel"><div class="panel-head"><div><span class="eyebrow">ROOM STATUS</span><h3 class="panel-title">Tình trạng phòng</h3></div><button class="btn btn-outline btn-sm" data-dashboard-go="rooms">Quản lý phòng</button></div><div id="room-state" class="room-status-list loading-line">Đang tải…</div><div id="room-summary-note" class="dashboard-footnote"></div></section>
+ </div>
+ <div class="grid dashboard-bottom-grid">
+  <section class="panel dashboard-panel"><div class="panel-head"><div><span class="eyebrow">RECENT ACTIVITY</span><h3 class="panel-title">Booking mới nhất</h3></div><button class="btn btn-outline btn-sm" data-dashboard-go="bookings">Tất cả</button></div><div id="recent-bookings" class="loading-line">Đang tải…</div></section>
+  <section class="panel dashboard-panel"><div class="panel-head"><div><span class="eyebrow">PAYMENTS</span><h3 class="panel-title">Giao dịch gần đây</h3></div><button class="btn btn-outline btn-sm" data-dashboard-go="payments">Tất cả giao dịch</button></div><div id="recent-payments" class="loading-line">Đang tải…</div><div class="payment-state-footnote"><span>Thành công / Hoàn tiền / Chờ xử lý được thống kê riêng.</span></div></section>
+ </div>`;
+ $('#dashboard-refresh').onclick=()=>dashboard();
+ $$('[data-dashboard-go]').forEach(b=>b.onclick=()=>go(b.dataset.dashboardGo));
+ try{
+  const [bookings,rooms,customers,paymentResult,invoiceResult]=await Promise.all([api('/api/bookings/'),api('/api/rooms/'),api('/api/customers/'),api('/api/payments/'),api('/api/invoices/')]);
+  const payments=paymentResult.payments||[];
+  const invoices=invoiceResult.invoices||[];
+  const bookingCount=(status)=>bookings.filter(x=>x.trang_thai===status).length;
+  const roomCount=(status)=>rooms.filter(x=>x.trang_thai===status).length;
+  const paymentCount=(status)=>payments.filter(x=>x.status===status).length;
+  const activeBookings=bookings.filter(x=>!['DA_HUY','HOAN_THANH'].includes(x.trang_thai)).length;
+  const successPayments=paymentCount('THANH_CONG');
+  const refundPayments=paymentCount('HOAN_TIEN');
+  const pendingPayments=paymentCount('CHO_THANH_TOAN');
+  const cards=[
+   ['Phòng sẵn sàng',`${roomCount('SAN_SANG')}/${rooms.length}`,'▣','Phòng có trạng thái Sẵn sàng','blue'],
+   ['Booking đang xử lý',activeBookings,'▤','Không bao gồm đã hủy / hoàn thành','purple'],
+   ['Tổng khách hàng',customers.length,'♙','Hồ sơ khách hàng','teal'],
+   ['Chờ thanh toán',pendingPayments,'◷','Giao dịch cần theo dõi','orange'],
+   ['Thanh toán thành công',successPayments,'₫','Số giao dịch ghi nhận thành công','green'],
+   ['Giao dịch hoàn tiền',refundPayments,'↶','Theo trạng thái Pay hiện tại','rose']
+  ];
+  $('#admin-stats').innerHTML=cards.map(([label,value,icon,note,tone])=>`<article class="stat-card stat-${tone}"><div class="stat-top"><span class="stat-label">${label}</span><span class="stat-icon">${icon}</span></div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></article>`).join('');
+  const bookingStates=[['CHO_XAC_NHAN','Chờ xác nhận'],['DA_XAC_NHAN','Đã xác nhận'],['DANG_O','Đang lưu trú'],['HOAN_THANH','Hoàn thành'],['DA_HUY','Đã hủy']];
+  const maxBooking=Math.max(1,...bookingStates.map(([key])=>bookingCount(key)),...bookings.map(x=>bookingCount(x.trang_thai)));
+  const extras=[...new Set(bookings.map(x=>x.trang_thai).filter(x=>!bookingStates.some(y=>y[0]===x)))].map(x=>[x,statusLabel[x]||x]);
+  $('#booking-state').innerHTML=[...bookingStates,...extras].map(([key,label])=>{const n=bookingCount(key),pct=Math.round(n/maxBooking*100);return `<div class="status-row"><div class="status-row-head"><span>${badge(key)}<small>${label}</small></span><b>${n}</b></div><div class="status-track"><i class="status-fill fill-${key.toLowerCase()}" style="width:${pct}%"></i></div></div>`;}).join('')+`<div class="status-total"><span>Tổng Booking</span><b>${bookings.length}</b></div>`;
+  const roomStates=[['SAN_SANG','Phòng sẵn sàng'],['DANG_SU_DUNG','Đang sử dụng'],['BAO_TRI','Bảo trì']];
+  const extraRooms=[...new Set(rooms.map(x=>x.trang_thai).filter(x=>!roomStates.some(y=>y[0]===x)))].map(x=>[x,statusLabel[x]||x]);
+  $('#room-state').innerHTML=[...roomStates,...extraRooms].map(([key,label])=>{const n=roomCount(key),pct=rooms.length?Math.round(n/rooms.length*100):0;return `<div class="room-state-row"><div class="room-state-label">${badge(key)}<b>${label}</b></div><div class="room-state-count">${n}<small>${pct}%</small></div></div>`;}).join('');
+  $('#room-summary-note').textContent=`${rooms.length} phòng đang được quản lý · ${invoices.length} hóa đơn đã phát hành.`;
+  $('#recent-bookings').innerHTML=miniTable(bookings.slice(0,6),[['id','Booking'],['so_phong','Phòng'],['ho_ten','Khách hàng'],['ngay_nhan','Ngày nhận'],['trang_thai','Trạng thái']]);
+  $('#recent-payments').innerHTML=miniTable(payments.slice(0,6),[['id','Pay'],['booking_id','Booking'],['so_tien','Số tiền'],['method','Phương thức'],['status','Trạng thái']]);
+  $$('[data-dashboard-go]').forEach(b=>b.onclick=()=>go(b.dataset.dashboardGo));
+ }catch(e){c.insertAdjacentHTML('beforeend',`<div class="dashboard-error"><b>Không tải được toàn bộ dữ liệu tổng quan.</b><span>${esc(e.message)}</span><button class="btn btn-outline btn-sm" id="dashboard-retry">Thử lại</button></div>`);$('#dashboard-retry')?.addEventListener('click',()=>dashboard());}
+}
+function miniTable(rows,cols){if(!rows.length)return '<div class="empty">Chưa có dữ liệu</div>';return `<div class="table-scroll"><table><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(([k])=>`<td>${k==='trang_thai'||k==='status'?badge(r[k]):k==='method'?esc(({TIEN_MAT:'Tiền mặt',CHUYEN_KHOAN:'Chuyển khoản',THE:'Thẻ'})[r[k]]||r[k]):valFmt(k,r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;}
+
 function valFmt(key,v){if(key.includes('tien')||key==='don_gia'||key==='gia_co_ban'||key==='so_tien')return money(v);if(key.includes('ngay'))return dateText(v);if(key==='trang_thai'||key==='status')return badge(v);if(key==='he_so_gia')return `${Math.round(Number(v)*100)}%`;if(key==='loai_dichvu')return v==='MAC_DINH'?'Mặc định miễn phí':v==='TUY_CHON'?'Bổ sung tính phí':esc(v);if(key==='pham_vi')return v==='DANH_MUC_CHUNG'?'Danh mục dùng chung':v==='PHONG'?'Theo phòng':esc(v);if(key==='nhom_dich_vu'){const m={AN_SANG:'Ăn sáng',GIUONG_PHU:'Giường phụ',GIAT_UI:'Giặt ủi',MINIBAR:'Minibar',DUA_DON:'Đưa đón sân bay',TRANG_TRI:'Trang trí',DO_DUNG:'Đồ dùng phòng',KHAC:'Khác'};return esc(m[v]||v);}if(key==='dang_hoat_dong')return Number(v)?'<span class="badge green">Đang kinh doanh</span>':'<span class="badge red">Ngừng cung cấp</span>';return esc(v);}
 async function listPage(key){const conf=cfg[key],c=$('#content');c.innerHTML=`<div class="page-heading"><div><div class="eyebrow">MANAGEMENT</div><h1>${conf.title}</h1><p>${key==='peak-seasons'?'Thiết lập khoảng ngày cao điểm cho tất cả phòng; mỗi phòng giữ mức phụ thu riêng và khách sẽ thấy giá trước khi đặt.':'Theo dõi, tìm kiếm và quản lý dữ liệu trên hệ thống.'}</p></div><div class="heading-actions">${key==='invoices'?'<button class="btn btn-primary" id="new-invoice">＋ Lập hóa đơn</button>':key==='payments'?'<button class="btn btn-secondary" id="webhooks">Nhật ký QR</button><button class="btn btn-primary" id="new-invoice">＋ Tạo Pay / hóa đơn</button>':key==='services'?'<button class="btn btn-primary" id="new-service">＋ Thêm dịch vụ</button>':key==='peak-seasons'?'<button class="btn btn-primary" id="create">＋ Tạo mùa cho tất cả phòng</button>':`<button class="btn btn-primary" id="create">＋ Thêm ${conf.singular}</button>`}</div></div><div class="table-panel"><div class="toolbar" style="padding:15px 16px 0"><div class="search-wrap"><input class="search-input" id="search" placeholder="Tìm trong danh sách…"></div><button class="btn btn-outline btn-sm" id="refresh">↻ Làm mới</button></div><div id="table-area" class="loading-line">Đang tải danh sách…</div><div class="table-foot" id="table-count"></div></div>`;$('#refresh').onclick=()=>listPage(key);$('#search').oninput=()=>renderTable(key);if(key==='invoices')$('#new-invoice').onclick=()=>invoiceCreate();else if(key==='payments'){$('#webhooks').onclick=webhookList;$('#new-invoice').onclick=()=>invoiceCreate();}else if(key==='services')$('#new-service').onclick=()=>openForm(key);else if(key==='peak-seasons')$('#create').onclick=()=>openPeakSeasonBulkForm();else $('#create').onclick=()=>openForm(key);try{let data=await api(conf.endpoint);if(key==='payments')data=data.payments||[];if(key==='invoices')data=data.invoices||[];state.cache[key]=data;state.rows=data;renderTable(key);}catch(e){$('#table-area').innerHTML=`<div class="empty">Không tải được dữ liệu: ${esc(e.message)}</div>`;}}
 function renderTable(key){const conf=cfg[key],area=$('#table-area');if(!area)return;const q=($('#search')?.value||'').toLowerCase();const rows=(state.cache[key]||[]).filter(r=>!q||Object.values(r).some(v=>String(v??'').toLowerCase().includes(q)));if(!rows.length){area.innerHTML='<div class="empty">Không có dữ liệu phù hợp.</div>';$('#table-count').textContent='0 bản ghi';return;}const columns=conf.columns;area.innerHTML=`<div class="table-scroll"><table><thead><tr>${columns.map(x=>`<th>${x[1]}</th>`).join('')}<th>Thao tác</th></tr></thead><tbody>${rows.map(r=>`<tr>${columns.map(([k])=>`<td>${valFmt(k,r[k])}</td>`).join('')}<td><div class="actions">${key==='bookings'?bookingActions(r):key==='payments'?paymentActions(r):key==='invoices'?'<button class="btn btn-outline btn-sm" data-view="'+r.id+'">Chi tiết</button>':key==='room-types'?`<button class="btn btn-success btn-sm" data-room-type-services="${r.id}">Dịch vụ mặc định</button><button class="btn btn-outline btn-sm" data-edit="${r[conf.id]}">Sửa</button><button class="btn btn-danger btn-sm" data-delete="${r[conf.id]}">Xóa</button>`:`<button class="btn btn-outline btn-sm" data-edit="${r[conf.id]}">Sửa</button><button class="btn btn-danger btn-sm" data-delete="${r[conf.id]}">Xóa</button>`}</div></td></tr>`).join('')}</tbody></table></div>`;$('#table-count').textContent=`Hiển thị ${rows.length} / ${(state.cache[key]||[]).length} bản ghi`;$$('[data-edit]',area).forEach(b=>b.onclick=()=>openForm(key,rows.find(x=>String(x[conf.id])===b.dataset.edit)));$$('[data-delete]',area).forEach(b=>b.onclick=()=>removeRecord(key,b.dataset.delete));$$('[data-action]',area).forEach(b=>b.onclick=()=>bookingAction(b.dataset.action,b.dataset.id));$$('[data-status]',area).forEach(b=>b.onclick=()=>editPaymentStatus(rows.find(x=>String(x.id)===b.dataset.id)));$$('[data-view]',area).forEach(b=>b.onclick=()=>viewInvoice(b.dataset.view));$$('[data-booking-view]',area).forEach(b=>b.onclick=()=>viewBooking(b.dataset.bookingView));$$('[data-booking-edit]',area).forEach(b=>b.onclick=()=>openForm('bookings',rows.find(x=>String(x.id)===b.dataset.bookingEdit)));$$('[data-payment-delete]',area).forEach(b=>b.onclick=()=>deletePayment(b.dataset.paymentDelete));$$('[data-room-type-services]',area).forEach(b=>b.onclick=()=>openRoomTypeServices(b.dataset.roomTypeServices));}
@@ -460,6 +547,38 @@ async function customerHome() {
         return;
     }
 
+    // Dữ liệu tổng quan chỉ lấy từ API đã giới hạn theo tài khoản Customer hiện tại.
+    const [bookingResponse, invoiceResponse] = await Promise.allSettled([
+        api('/api/customer/bookings'),
+        api('/api/customer/invoices')
+    ]);
+    const customerBookingsAvailable = bookingResponse.status === 'fulfilled';
+    const customerInvoicesAvailable = invoiceResponse.status === 'fulfilled';
+    const customerBookings = customerBookingsAvailable
+        ? (bookingResponse.value.bookings || []) : [];
+    const customerInvoices = customerInvoicesAvailable
+        ? (invoiceResponse.value.invoices || []) : [];
+    const activeCustomerBookings = customerBookings.filter(b => !['DA_HUY', 'HOAN_THANH'].includes(b.trang_thai));
+    const waitingCustomerBookings = customerBookings.filter(b => b.trang_thai === 'CHO_XAC_NHAN');
+    const upcomingBooking = activeCustomerBookings
+        .filter(b => String(b.ngay_tra || '') >= today)
+        .sort((a, b) => String(a.ngay_nhan || '').localeCompare(String(b.ngay_nhan || '')))[0];
+    const upcomingMarkup = !customerBookingsAvailable ? `
+        <div class="customer-next-booking customer-next-empty">
+            <div class="next-booking-icon">!</div><div class="next-booking-copy"><small>LƯU TRÚ TIẾP THEO</small><b>Chưa tải được lịch Booking</b><span>Vào Booking của tôi hoặc tải lại trang để thử lại.</span></div>
+            <button class="btn btn-outline btn-sm" data-customer-go="my-bookings">Mở Booking</button>
+        </div>` : upcomingBooking ? `
+        <div class="customer-next-booking">
+            <div class="next-booking-icon">⌂</div>
+            <div class="next-booking-copy"><small>LƯU TRÚ TIẾP THEO</small><b>Phòng ${esc(upcomingBooking.so_phong)} · ${esc(upcomingBooking.loai_phong)}</b><span>${dateText(upcomingBooking.ngay_nhan)} → ${dateText(upcomingBooking.ngay_tra)}</span></div>
+            ${badge(upcomingBooking.trang_thai)}
+            <button class="btn btn-outline btn-sm" data-customer-go="my-bookings">Chi tiết</button>
+        </div>` : `
+        <div class="customer-next-booking customer-next-empty">
+            <div class="next-booking-icon">＋</div><div class="next-booking-copy"><small>LƯU TRÚ TIẾP THEO</small><b>Chưa có Booking sắp tới</b><span>Chọn loại phòng bên dưới để bắt đầu đặt phòng.</span></div>
+            <span class="badge blue">Sẵn sàng đặt phòng</span>
+        </div>`;
+
     // Ánh xạ tên loại phòng với ảnh tương ứng
     const imageSlug = (name, id) => {
         const key = String(name || '')
@@ -552,22 +671,22 @@ async function customerHome() {
 
     // Giao diện Customer Portal
     c.innerHTML = `
-        <div class="welcome-card">
-            <div>
+        <section class="customer-hero">
+            <div class="customer-hero-copy">
                 <div class="eyebrow">YOUR STAY, YOUR WAY</div>
-                <h2>
-                    Xin chào,
-                    ${esc(state.user.full_name || 'Quý khách')}!
-                </h2>
-                <p>
-                    Tìm phòng phù hợp, xem giá và dịch vụ
-                    mặc định trước khi đặt phòng.
-                </p>
+                <h1>Xin chào, ${esc(state.user.full_name || state.user.username || 'Quý khách')}!</h1>
+                <p>Quản lý kỳ lưu trú, xem hóa đơn và tìm căn phòng phù hợp với chuyến đi tiếp theo.</p>
+                <div class="customer-hero-actions"><button class="btn btn-light" data-customer-go="my-bookings">Booking của tôi <span>→</span></button><button class="btn btn-hero-ghost" data-customer-go="my-invoices">Xem hóa đơn</button></div>
             </div>
-            <div class="welcome-art">⌂</div>
-        </div>
-
-        <div class="page-heading">
+            <div class="customer-hero-art"><span class="hero-art-window">⌂</span><span class="hero-art-orbit"></span></div>
+        </section>
+        <section class="customer-dashboard-grid">
+            <article class="customer-metric-card"><span class="customer-metric-icon metric-blue">▤</span><div><small>TỔNG BOOKING</small><b>${customerBookingsAvailable ? customerBookings.length : '—'}</b><span>${customerBookingsAvailable ? 'Tất cả kỳ lưu trú' : 'Không tải được dữ liệu'}</span></div></article>
+            <article class="customer-metric-card"><span class="customer-metric-icon metric-teal">◷</span><div><small>BOOKING ĐANG XỬ LÝ</small><b>${customerBookingsAvailable ? activeCustomerBookings.length : '—'}</b><span>${customerBookingsAvailable ? `${waitingCustomerBookings.length} Booking chờ xác nhận` : 'Không tải được dữ liệu'}</span></div></article>
+            <article class="customer-metric-card"><span class="customer-metric-icon metric-gold">▧</span><div><small>HÓA ĐƠN CỦA TÔI</small><b>${customerInvoicesAvailable ? customerInvoices.length : '—'}</b><span>${customerInvoicesAvailable ? 'Chứng từ đã phát hành' : 'Không tải được dữ liệu'}</span></div></article>
+        </section>
+        ${upcomingMarkup}
+        <div class="page-heading customer-room-heading">
             <div>
                 <h1>Chọn loại phòng</h1>
                 <p>
@@ -698,6 +817,11 @@ async function customerHome() {
 
         <div id="room-results" style="margin-top:20px"></div>
     `;
+
+    // Điều hướng nhanh trong khu vực Customer.
+    $$('[data-customer-go]').forEach(button => {
+        button.onclick = () => go(button.dataset.customerGo);
+    });
 
     // Xử lý chọn loại phòng
     let selectedType = null;
@@ -1004,7 +1128,37 @@ async function chooseCustomerRoom(roomId,dates){
   };
  }catch(e){toast(e.message,'error');}
 }
-async function myBookings(){const c=$('#content');c.innerHTML=`<div class="page-heading"><div><div class="eyebrow">MY RESERVATIONS</div><h1>Booking của tôi</h1><p>Theo dõi trạng thái đặt phòng và yêu cầu thanh toán.</p></div><button class="btn btn-primary" id="find-room">＋ Đặt phòng mới</button></div><div id="my-bookings" class="loading-line">Đang tải…</div>`;$('#find-room').onclick=()=>go('customer-home');try{const r=await api('/api/customer/bookings');const rows=r.bookings||[];$('#my-bookings').innerHTML=rows.length?`<div class="grid">${rows.map(b=>`<article class="panel"><div class="panel-head"><div><div class="eyebrow">BOOKING #${b.booking_id}</div><h3 class="panel-title">Phòng ${esc(b.so_phong)} · ${esc(b.loai_phong)}</h3></div>${badge(b.trang_thai)}</div><div class="grid booking-cost-grid"><div><small class="muted">Thời gian lưu trú</small><p><b>${dateText(b.ngay_nhan)} → ${dateText(b.ngay_tra)}</b></p></div><div><small class="muted">Tiền phòng</small><p><b>${money(b.tien_phong_du_kien)}</b></p></div><div><small class="muted">Phụ phí mùa cao điểm</small><p><b>${money(b.tien_phu_phi_mua_cao_diem)}</b></p></div><div><small class="muted">Tiền dịch vụ</small><p><b>${money(b.tong_tien_dich_vu??0)}</b></p></div></div><div class="actions" style="margin-top:12px">${['DA_XAC_NHAN','DANG_O','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-primary btn-sm" data-pay-booking="${b.booking_id}">Thanh toán / Hóa đơn</button>`:''}${!['DA_HUY','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-danger btn-sm" data-cancel-booking="${b.booking_id}">Hủy Booking</button>`:''}</div></article>`).join('')}</div>`:'<div class="empty panel">Bạn chưa có Booking nào. Hãy tìm phòng để bắt đầu.</div>';$$('[data-pay-booking]').forEach(b=>b.onclick=()=>customerPay(Number(b.dataset.payBooking)));$$('[data-cancel-booking]').forEach(b=>b.onclick=()=>cancelCustomerBooking(Number(b.dataset.cancelBooking)));}catch(e){$('#my-bookings').innerHTML=`<div class="empty">${esc(e.message)}</div>`;}}
+async function myBookings(){
+ const c=$('#content');
+ c.innerHTML=`<div class="page-heading"><div><div class="eyebrow">MY RESERVATIONS</div><h1>Booking của tôi</h1><p>Theo dõi trạng thái đặt phòng, dịch vụ và yêu cầu thanh toán.</p></div><button class="btn btn-primary" id="find-room">＋ Đặt phòng mới</button></div><div id="my-bookings" class="loading-line">Đang tải…</div>`;
+ $('#find-room').onclick=()=>go('customer-home');
+ try{
+  const r=await api('/api/customer/bookings');const rows=r.bookings||[];
+  $('#my-bookings').innerHTML=rows.length?`<div class="grid">${rows.map(b=>{
+   const editable=['CHO_XAC_NHAN','DANG_O'].includes(b.trang_thai);
+   return `<article class="panel"><div class="panel-head"><div><div class="eyebrow">BOOKING #${b.booking_id}</div><h3 class="panel-title">Phòng ${esc(b.so_phong)} · ${esc(b.loai_phong)}</h3></div>${badge(b.trang_thai)}</div><div class="grid booking-cost-grid"><div><small class="muted">Thời gian lưu trú</small><p><b>${dateText(b.ngay_nhan)} → ${dateText(b.ngay_tra)}</b></p></div><div><small class="muted">Tiền phòng</small><p><b>${money(b.tien_phong_du_kien)}</b></p></div><div><small class="muted">Phụ phí mùa cao điểm</small><p><b>${money(b.tien_phu_phi_mua_cao_diem)}</b></p></div><div><small class="muted">Tiền dịch vụ</small><p><b>${money(b.tong_tien_dich_vu??0)}</b></p></div><div><small class="muted">Tổng dự kiến</small><p><b>${money(Number(b.tien_phong_du_kien||0)+Number(b.tien_phu_phi_mua_cao_diem||0)+Number(b.tong_tien_dich_vu||0))}</b></p></div></div><div class="actions" style="margin-top:12px">${editable?`<button class="btn btn-outline btn-sm" data-edit-services="${b.booking_id}">＋ / − Chỉnh sửa dịch vụ</button>`:((['CHO_XAC_NHAN','DANG_O'].includes(b.trang_thai)&&Number(b.da_thanh_toan||0)>0)?'<small class="muted">Booking đã thanh toán; vui lòng liên hệ lễ tân để ghi nhận dịch vụ phát sinh.</small>':'')}${['DA_XAC_NHAN','DANG_O','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-primary btn-sm" data-pay-booking="${b.booking_id}">Thanh toán / Hóa đơn</button>`:''}${!['DA_HUY','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-danger btn-sm" data-cancel-booking="${b.booking_id}">Hủy Booking</button>`:''}</div></article>`;
+  }).join('')}</div>`:'<div class="empty panel">Bạn chưa có Booking nào. Hãy tìm phòng để bắt đầu.</div>';
+  $$('[data-pay-booking]').forEach(b=>b.onclick=()=>customerPay(Number(b.dataset.payBooking)));
+  $$('[data-cancel-booking]').forEach(b=>b.onclick=()=>cancelCustomerBooking(Number(b.dataset.cancelBooking)));
+  $$('[data-edit-services]').forEach(b=>b.onclick=()=>editCustomerBookingServices(Number(b.dataset.editServices)));
+ }catch(e){$('#my-bookings').innerHTML=`<div class="empty">${esc(e.message)}</div>`;}
+}
+
+async function editCustomerBookingServices(bookingId){
+ try{
+  const data=await api(`/api/customer/bookings/${bookingId}/services`);
+  if(!data.editable){toast('Booking đã thanh toán hoặc không ở trạng thái được chỉnh sửa.','error');return;}
+  const key=s=>`${s.ten}::${Number(s.don_gia)}::${s.loai_dichvu}`;
+  const selected=new Map();(data.current_services||[]).forEach(s=>selected.set(key(s),Number(s.so_luong||1)));
+  const options=data.options||[];
+  const body=`<p class="muted">Bạn có thể thêm hoặc bỏ chọn dịch vụ. Giá sẽ được tính lại ngay; dịch vụ miễn phí có đơn giá 0đ. Nếu đã có QR chờ thanh toán, yêu cầu cũ sẽ bị vô hiệu hóa sau khi lưu.</p><div class="service-edit-list">${options.map(s=>{const qty=selected.get(key(s));return `<label class="service-edit-row"><input type="checkbox" data-booking-service="${s.dichvu_id}" ${qty!==undefined?'checked':''}><span class="service-edit-name"><b>${esc(s.ten)}</b><small>${s.loai_dichvu==='MAC_DINH'?'Mặc định · Miễn phí':esc(s.nhom_dich_vu||'Dịch vụ bổ sung')} · ${money(s.don_gia)} / ${esc(s.don_vi_tinh||'lần')}</small></span><input aria-label="Số lượng ${esc(s.ten)}" class="service-edit-qty" type="number" min="1" max="99" value="${qty??1}" data-service-qty="${s.dichvu_id}" ${qty===undefined?'disabled':''}></label>`;}).join('')||'<div class="empty">Hiện không có dịch vụ khả dụng cho phòng này.</div>'}</div><div class="service-edit-total"><span>Tổng dịch vụ mới</span><b id="service-edit-total">0 ₫</b></div><div class="form-actions"><button type="button" class="btn btn-secondary" data-close>Đóng</button><button type="button" class="btn btn-primary" id="save-booking-services">Lưu dịch vụ</button></div>`;
+  openModal(`Dịch vụ Booking #${bookingId}`,body);
+  const recalc=()=>{let total=0;$$('[data-booking-service]').forEach(ch=>{const id=ch.dataset.bookingService;const option=options.find(x=>String(x.dichvu_id)===id);const qty=$(`[data-service-qty="${id}"]`);if(ch.checked&&option&&qty)total+=Number(option.don_gia||0)*Math.max(1,Number(qty.value||1));});$('#service-edit-total').textContent=money(total);};
+  $$('[data-booking-service]').forEach(ch=>{ch.onchange=()=>{$(`[data-service-qty="${ch.dataset.bookingService}"]`).disabled=!ch.checked;recalc();};});
+  $$('[data-service-qty]').forEach(q=>q.oninput=recalc);recalc();
+  $('#save-booking-services').onclick=async()=>{const services=$$('[data-booking-service]:checked').map(ch=>({dichvu_id:Number(ch.dataset.bookingService),so_luong:Number($(`[data-service-qty="${ch.dataset.bookingService}"]`).value)}));if(services.some(x=>!Number.isInteger(x.so_luong)||x.so_luong<1||x.so_luong>99)){toast('Số lượng dịch vụ phải từ 1 đến 99.','error');return;}try{const result=await api(`/api/customer/bookings/${bookingId}/services`,{method:'PUT',body:JSON.stringify({services})});closeModal();toast(`Đã cập nhật dịch vụ. Tổng dự kiến: ${money(result.tong_tien_du_kien)}`);myBookings();}catch(e){toast(e.message,'error');}};
+ }catch(e){toast(e.message,'error');}
+}
 async function cancelCustomerBooking(id){if(!confirm(`Bạn muốn hủy Booking #${id}?`))return;try{await api(`/api/customer/bookings/${id}/cancel`,{method:'POST',body:'{}'});toast('Đã gửi yêu cầu hủy Booking.');myBookings();}catch(e){toast(e.message,'error');}}
 async function customerPay(id){
  let qrAvailable=false,qrMessage='Thanh toán QR chưa được cấu hình tài khoản nhận tiền.';
