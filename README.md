@@ -27,12 +27,14 @@ Trong lần chạy đầu tiên, ứng dụng tự tạo `data/hotel_management.
 - `sqlite_database/schema.sql`: **8 bảng vật lý theo ERD** (`loaiphong`, `phong`, `muacaodiem`, `khach`, `booking`, `dichvu`, `pay`, `hoadon`), khóa ngoại, CHECK, UNIQUE và index.
 - `sqlite_database/seed_data.sql`: dữ liệu mẫu đầy đủ để khởi tạo database mới.
 - `sqlite_database/views.sql`: 10 view báo cáo.
-- `sqlite_database/triggers.sql`: 15 trigger nghiệp vụ và 4 trigger tương thích view (tổng 19 trigger SQLite).
+- `sqlite_database/triggers.sql`: 17 trigger nghiệp vụ và 4 trigger tương thích view (tổng 21 trigger SQLite).
 - `hotel_management_8_tables.sql`: bản MySQL 8.0 tương ứng, gồm 8 bảng vật lý, 15 trigger nghiệp vụ, 3 function và 18 stored procedure.
+
+Lưu ý dữ liệu lịch sử: với database nâng cấp từ bản cũ, `booking.ngay_dat` và `booking.ngay_thuc_tra` của các Booking cũ để NULL (không rõ thời điểm gốc, không suy đoán); Pay hoàn tiền cũ có thể thiếu `ngay_hoan_tien` / hóa đơn. Đây là thiết kế có chủ đích, được đối soát bằng `sqlite_database/finance_reconciliation_audit.sql`.
 
 Các dữ liệu hỗ trợ được gộp mà không tạo thêm bảng vật lý: thông tin đăng nhập lưu trong `khach`; thông tin VietQR/SePay lưu trong `pay`; lịch sử webhook lưu tại `data/sepay_webhook_events.json`. Quan hệ mùa cao điểm đã đổi từ bảng nối nhiều-nhiều thành `muacaodiem.phong_id` và `muacaodiem.he_so_gia`, tức mỗi phòng có bản ghi mùa cao điểm riêng. Ba tên cũ `users`, `payment_qr`, `phong_muacaodiem` vẫn có view tương thích trong SQLite; view không phải bảng vật lý.
 
-Database chỉ được khởi tạo và nạp dữ liệu mẫu khi file chưa tồn tại. Khi phát hiện database cũ có các bảng hỗ trợ trước đây, ứng dụng tự chạy migration sang 8 bảng, tạo bản sao `.pre_8_tables.bak` trước khi thay đổi và giữ lại dữ liệu nghiệp vụ. Những lần chạy sau sử dụng database cục bộ hiện có, không xóa hoặc nạp đè dữ liệu.
+Database chỉ được khởi tạo và nạp dữ liệu mẫu khi file chưa tồn tại. Các file chạy thực tế trong `data/` (`*.db`, `*.bak`, `.auth_secret`) là dữ liệu cục bộ, không nằm trong bản đóng gói và không được commit; chạy `python app.py` sẽ tự tạo lại từ `sqlite_database/`. Khi phát hiện database cũ có các bảng hỗ trợ trước đây, ứng dụng tự chạy migration sang 8 bảng, tạo bản sao `.pre_8_tables.bak` trước khi thay đổi và giữ lại dữ liệu nghiệp vụ. Những lần chạy sau sử dụng database cục bộ hiện có, không xóa hoặc nạp đè dữ liệu.
 
 `data/hotel_management.db` và khóa ký token `data/.auth_secret` là dữ liệu riêng trên từng máy, được loại khỏi Git bằng `.gitignore`. Muốn khởi tạo lại dữ liệu demo từ đầu, hãy tắt ứng dụng, sao lưu rồi xóa `data/hotel_management.db`.
 
@@ -42,7 +44,7 @@ Sau khi nhóm đẩy code mới lên GitHub, người dùng chạy `git pull` r�
 
 ## Các nghiệp vụ database
 
-SQLite không hỗ trợ Stored Procedure theo cú pháp MySQL. Những procedure được API sử dụng đã được chuyển thành logic Python trong `database.py`; 15 trigger nghiệp vụ (cùng 4 trigger adapter) và 10 view có phiên bản SQLite riêng. Các API hiện tại vẫn sử dụng chung luồng nghiệp vụ đặt phòng, snapshot giá từng đêm, phụ thu mùa cao điểm, dịch vụ, thanh toán và hóa đơn.
+SQLite không hỗ trợ Stored Procedure theo cú pháp MySQL. Những procedure được API sử dụng đã được chuyển thành logic Python trong `database.py`; 17 trigger nghiệp vụ (cùng 4 trigger adapter) và 10 view có phiên bản SQLite riêng. Các API hiện tại vẫn sử dụng chung luồng nghiệp vụ đặt phòng, snapshot giá từng đêm, phụ thu mùa cao điểm, dịch vụ, thanh toán và hóa đơn.
 
 ## Cấu hình tùy chọn và thanh toán QR / SePay
 
@@ -87,7 +89,7 @@ Báo cáo hiển thị chi tiết theo từng giao dịch Pay/hóa đơn: khách
 
 Bản cập nhật hiện có test hồi quy cho Booking create/update/cancel và chống chồng lịch (bao gồm concurrency), tổng dịch vụ vào hóa đơn, chống thanh toán/hoàn tiền trùng, doanh thu tách ngày thu và ngày hoàn, Customer ownership, migration database cũ và SePay webhook retry. Chạy `python -m pytest -q` để chạy bộ test; biên bản chi tiết nằm tại `docs/GIAI_DOAN_1_2_KIEM_THU_NGHIEM.md`.
 
-**Chưa nghiệm thu cuối cùng Giai đoạn 1–2:** dữ liệu lịch sử còn các Booking hoàn thành trước ngày trả phòng, Booking #23 có giá phòng/phụ phí bằng 0, Pay #11 thiếu ngày/lý do hoàn và hóa đơn liên kết; cả 27 Booking cũ đang thiếu `ngay_dat`; ngoài ra script MySQL mới được kiểm tra tĩnh chứ chưa thực thi trên MySQL Server. Dùng `sqlite_database/finance_reconciliation_audit.sql` trên bản sao DB để đối soát. Không tự sửa sổ tài chính lịch sử nếu chưa có chứng từ.
+**Lưu ý dữ liệu lịch sử:** một số Booking cũ có trạng thái `HOAN_THANH` dù `ngay_tra` dự kiến nằm trong tương lai. Phiên bản hiện tại cho phép Admin trả phòng sớm và ghi nhận `ngay_thuc_tra`; các dòng lịch sử chưa có thời điểm trả thực tế được giữ `NULL` để đối soát, không tự suy đoán. Các ngoại lệ tài chính cũ (nếu còn) cần được kiểm tra bằng `sqlite_database/finance_reconciliation_audit.sql`. Script MySQL cần được kiểm thử riêng trên MySQL Server.
 
 Script `hotel_management_8_tables.sql` ghi rõ yêu cầu **MySQL 8.0.16+**. Ứng dụng đang chạy bằng SQLite; kiểm thử MySQL phải thực hiện riêng trên một MySQL Server tương thích.
 
