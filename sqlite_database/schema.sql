@@ -47,11 +47,14 @@ CREATE TABLE IF NOT EXISTS muacaodiem (
 
 CREATE TABLE IF NOT EXISTS booking (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- NULL = Booking lịch sử không rõ thời điểm tạo (DB nâng cấp từ bản cũ). Bản MySQL dùng NOT NULL DEFAULT CURRENT_TIMESTAMP.
     ngay_dat TEXT DEFAULT CURRENT_TIMESTAMP,
     phong_id INTEGER NOT NULL,
     khach_id INTEGER NOT NULL,
     ngay_nhan TEXT NOT NULL,
     ngay_tra TEXT NOT NULL,
+    -- NULL = chưa trả phòng, hoặc Booking HOAN_THANH lịch sử không rõ giờ trả thực tế (không suy đoán).
+    ngay_thuc_tra TEXT DEFAULT NULL,
     trang_thai TEXT NOT NULL DEFAULT 'CHO_XAC_NHAN'
         CHECK (trang_thai IN ('CHO_XAC_NHAN','DA_XAC_NHAN','DANG_O','DA_HUY','HOAN_THANH')),
     tien_phong_du_kien NUMERIC NOT NULL DEFAULT 0.00 CHECK (tien_phong_du_kien >= 0),
@@ -129,6 +132,10 @@ CREATE INDEX IF NOT EXISTS idx_pay_booking ON pay(booking_id);
 CREATE INDEX IF NOT EXISTS idx_pay_customer ON pay(khach_id);
 CREATE INDEX IF NOT EXISTS idx_pay_payment_date ON pay(ngay_thanh_toan);
 CREATE INDEX IF NOT EXISTS idx_pay_refund_date ON pay(ngay_hoan_tien);
+-- Chống thu trùng: mỗi Booking chỉ có tối đa 1 Pay đang chờ hoặc đã thành công.
+-- Tương đương khóa uq_pay_one_active_per_booking (cột sinh active_booking_id) ở bản MySQL.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_pay_one_active_per_booking
+    ON pay(booking_id) WHERE status IN ('CHO_THANH_TOAN','THANH_CONG');
 
 -- Cac VIEW tuong thich la VIEW, khong phai bang vat ly.
 -- Ung dung cu co the tiep tuc doc cac ten cu trong khi du lieu chi nam trong 8 bang.

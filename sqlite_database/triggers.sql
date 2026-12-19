@@ -9,8 +9,6 @@ BEGIN
     THEN RAISE(ABORT, 'Ngay nhan va ngay tra khong hop le') END;
   SELECT CASE WHEN NEW.trang_thai NOT IN ('CHO_XAC_NHAN','DA_XAC_NHAN','DANG_O','DA_HUY','HOAN_THANH')
     THEN RAISE(ABORT, 'Trang thai Booking khong hop le') END;
-  SELECT CASE WHEN NEW.trang_thai='HOAN_THANH' AND NEW.ngay_tra>date('now','localtime')
-    THEN RAISE(ABORT, 'Chua den ngay tra phong, khong the hoan thanh Booking') END;
   SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM phong WHERE id=NEW.phong_id)
     THEN RAISE(ABORT, 'Phong khong ton tai') END;
   SELECT CASE WHEN NEW.trang_thai <> 'DA_HUY' AND (SELECT trang_thai FROM phong WHERE id=NEW.phong_id)='BAO_TRI'
@@ -39,8 +37,6 @@ BEFORE UPDATE ON booking
 BEGIN
   SELECT CASE WHEN NEW.ngay_nhan IS NULL OR NEW.ngay_tra IS NULL OR NEW.ngay_tra <= NEW.ngay_nhan
     THEN RAISE(ABORT, 'Ngay nhan va ngay tra khong hop le') END;
-  SELECT CASE WHEN NEW.trang_thai='HOAN_THANH' AND NEW.ngay_tra>date('now','localtime')
-    THEN RAISE(ABORT, 'Chua den ngay tra phong, khong the hoan thanh Booking') END;
   SELECT CASE WHEN OLD.trang_thai IN ('DA_HUY','HOAN_THANH') AND (
     NEW.phong_id<>OLD.phong_id OR NEW.khach_id<>OLD.khach_id OR NEW.ngay_nhan<>OLD.ngay_nhan OR
     NEW.ngay_tra<>OLD.ngay_tra OR NEW.trang_thai<>OLD.trang_thai)
@@ -82,6 +78,17 @@ BEGIN
       (OLD.trang_thai<>'DANG_O' OR NEW.phong_id<>OLD.phong_id) AND EXISTS(
         SELECT 1 FROM booking b WHERE b.phong_id=NEW.phong_id AND b.id<>OLD.id AND b.trang_thai='DANG_O')
     THEN RAISE(ABORT, 'Phong da co Booking khac dang luu tru') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_booking_au_checkout_timestamp
+AFTER UPDATE OF trang_thai ON booking
+WHEN OLD.trang_thai <> 'HOAN_THANH'
+ AND NEW.trang_thai = 'HOAN_THANH'
+ AND NEW.ngay_thuc_tra IS NULL
+BEGIN
+  UPDATE booking
+  SET ngay_thuc_tra = datetime('now','localtime')
+  WHERE id = NEW.id AND ngay_thuc_tra IS NULL;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_booking_au_room_status

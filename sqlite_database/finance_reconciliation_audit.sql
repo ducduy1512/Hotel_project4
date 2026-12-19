@@ -12,13 +12,13 @@ ORDER BY name;
 PRAGMA integrity_check;
 PRAGMA foreign_key_check;
 
--- 3) Booking marked completed while check-out is still in the future.
--- Review these rows; do not bulk-update historical states without confirming the stay.
-SELECT id, phong_id, khach_id, ngay_nhan, ngay_tra, trang_thai,
+-- 3) Completed check-outs with no recorded actual checkout timestamp.
+-- Legacy rows may legitimately remain NULL because their actual checkout moment is unknown.
+SELECT id, phong_id, khach_id, ngay_nhan, ngay_tra, ngay_thuc_tra, trang_thai,
        tien_phong_du_kien, tien_phu_phi_mua_cao_diem
 FROM booking
-WHERE UPPER(trang_thai) IN ('HOAN_THANH', 'DA_TRA_PHONG', 'TRA_PHONG')
-  AND date(ngay_tra) > date('now', 'localtime')
+WHERE UPPER(trang_thai) = 'HOAN_THANH'
+  AND ngay_thuc_tra IS NULL
 ORDER BY ngay_tra, id;
 
 -- 4) Non-cancelled bookings with zero room estimate despite a positive room rate.

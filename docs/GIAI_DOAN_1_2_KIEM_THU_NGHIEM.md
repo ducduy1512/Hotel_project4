@@ -17,9 +17,9 @@ Tuy nhiên, **chưa thể nghiệm thu hoàn tất Giai đoạn 1–2** vì còn
 - Báo cáo doanh thu tách sự kiện thu tiền theo `ngay_thanh_toan` khỏi sự kiện chi hoàn theo `ngay_hoan_tien`. Giao dịch hoàn cũ chưa rõ ngày được thống kê riêng, không trừ vào một kỳ tùy ý.
 - Chặn nhiều giao dịch thanh toán đang hoạt động cho cùng một Booking; vẫn cho phép giao dịch thất bại/đã hoàn được lưu như lịch sử và hỗ trợ một lần thu lại hợp lệ.
 - SePay webhook có cơ chế phục hồi sự kiện dở dang. Cơ sở dữ liệu là nguồn sự thật tài chính; nếu DB đã ghi giao dịch nhưng file audit JSON chưa kịp cập nhật, webhook gửi lại không tạo khoản thu thứ hai.
-- Trigger Booking chặn hoàn thành trước ngày trả phòng; kiểm thử đồng thời xác nhận hai yêu cầu chồng lịch cho cùng phòng không cùng thành công.
+- Admin được trả phòng sớm khi Booking ở trạng thái `DANG_O`; `ngay_tra` dự kiến được giữ nguyên và `ngay_thuc_tra` ghi thời điểm thực tế. Trigger SQLite / MySQL không còn chặn hoàn thành chỉ vì ngày trả dự kiến còn ở tương lai; kiểm thử xác nhận phòng được giải phóng sau check-out.
 - Bộ seed cho bản cài mới được chỉnh các Booking mẫu còn ở tương lai về trạng thái chưa hoàn thành. Booking mẫu #23 được tính lại: tiền phòng 3.000.000đ + phụ phí cao điểm 1.050.000đ + dịch vụ 105.000đ = **4.155.000đ**, đồng bộ Booking / Pay / hóa đơn.
-- Script MySQL được chỉnh theo cùng quy tắc hoàn tiền, ngày dòng tiền, khóa giao dịch đang hoạt động và chặn hoàn thành Booking quá sớm. Yêu cầu phiên bản ghi trong script: **MySQL 8.0.16+**.
+- Script MySQL được chỉnh theo cùng quy tắc hoàn tiền, ngày dòng tiền, khóa giao dịch đang hoạt động và cho phép Admin trả phòng sớm có lưu `ngay_thuc_tra`. Yêu cầu phiên bản ghi trong script: **MySQL 8.0.16+**.
 
 ## 3. Kết quả kiểm thử
 
@@ -74,7 +74,7 @@ Kết quả sau migration trên bản sao:
 
 Đây là diễn tập migration trên bản sao chính xác của DB hiện có, không phải thay đổi DB gốc tại máy người dùng.
 
-Các truy vấn trong `sqlite_database/finance_reconciliation_audit.sql` đã được chạy trên bản sao sau migration; kết quả chính gồm: 8 bảng vật lý; 4 Booking hoàn thành trong tương lai; 1 Booking có giá phòng bằng 0 dù loại phòng có giá; 1 Pay hoàn tiền không có hóa đơn liên kết; 1 Pay hoàn tiền thiếu ngày / lý do; 0 thanh toán đang hoạt động trùng Booking; 0 chênh lệch giữa tổng thành phần và tổng hóa đơn; 0 chênh lệch giữa Booking có hóa đơn và tổng giá snapshot + dịch vụ; 27 Booking thiếu `ngay_dat`. Không có lỗi `integrity_check` hoặc khóa ngoại.
+Các truy vấn trong `sqlite_database/finance_reconciliation_audit.sql` đã được chạy trên bản sao sau migration; kết quả chính gồm: 8 bảng vật lý; 4 Booking lịch sử hoàn thành có ngày trả dự kiến ở tương lai và chưa có `ngay_thuc_tra`; 1 Booking có giá phòng bằng 0 dù loại phòng có giá; 1 Pay hoàn tiền không có hóa đơn liên kết; 1 Pay hoàn tiền thiếu ngày / lý do; 0 thanh toán đang hoạt động trùng Booking; 0 chênh lệch giữa tổng thành phần và tổng hóa đơn; 0 chênh lệch giữa Booking có hóa đơn và tổng giá snapshot + dịch vụ; 27 Booking thiếu `ngay_dat`. Không có lỗi `integrity_check` hoặc khóa ngoại.
 
 ## 5. Ngoại lệ dữ liệu lịch sử cần đối soát
 
@@ -87,26 +87,26 @@ Các dòng dưới đây vẫn được giữ nguyên trong file DB cũ. Seed c�
 | Pay #11 / Booking #1 | Pay 1.180.000đ đang `HOAN_TIEN`, không có hóa đơn liên kết và chưa có ngày / lý do hoàn đáng tin cậy. Pay #1 cùng Booking là giao dịch thành công riêng. | Xác minh đây có phải lần thử/thu trước đã hoàn rồi thanh toán lại hay không; bổ sung ngày và lý do chỉ khi có bằng chứng. |
 | `booking.ngay_dat` cũ | Cả 27 Booking hiện có đều có `NULL`; không có nguồn chắc chắn để khôi phục timestamp tạo Booking. | Giữ `NULL`; không tự gán ngày hiện tại. |
 
-Các ngoại lệ này có thể làm sai lệch doanh thu lịch sử theo nghĩa kế toán, dù phép tính của các luồng mới và số học Pay–hóa đơn đang được test. Không được xem 37 test PASS là bằng chứng các chứng từ cũ đã được đối soát.
+Các ngoại lệ này có thể làm sai lệch doanh thu lịch sử theo nghĩa kế toán, dù phép tính của các luồng mới và số học Pay–hóa đơn đang được test. Không được xem 47 test PASS là bằng chứng các chứng từ cũ đã được đối soát.
 
 ## 6. Ma trận tiêu chí nghiệm thu của chủ dự án
 
 | Tiêu chí | Trạng thái tại lần rà soát | Bằng chứng / giới hạn |
 |---|---|---|
-| Booking tạo / sửa / hủy / chống trùng | PASS ở luồng mới | Test nghiệp vụ và đồng thời đạt. Bốn trạng thái hoàn thành trong tương lai của dữ liệu cũ vẫn chờ đối soát. |
+| Booking tạo / sửa / hủy / chống trùng | PASS ở luồng mới | Test nghiệp vụ và đồng thời đạt. Bốn Booking lịch sử có ngày trả dự kiến tương lai nhưng chưa lưu thời điểm trả thực tế vẫn cần xác minh chứng từ. |
 | Dịch vụ tính vào hóa đơn | PASS ở luồng mới | Test số lượng × đơn giá; Booking #23 dữ liệu lịch sử vẫn chờ xác minh. |
 | Thanh toán / hoàn tiền không trùng | PASS ở luồng mới | Trigger, unique active payment, refund idempotency, SePay retry. Pay #11 lịch sử cần chứng từ. |
 | Doanh thu khớp giao dịch | PARTIAL / BLOCKED | Quy tắc ngày thu/ngày hoàn đã sửa và test đạt; giao dịch hoàn #11 chưa rõ ngày, Booking #23 undercharged cần đối soát. |
 | Customer không đọc dữ liệu khách khác | PASS theo API tests | Test truy cập chéo Booking/Pay trả 404; chưa thay đổi giao diện. |
 | Nâng cấp DB cũ không mất dữ liệu | PASS trong migration rehearsal | Kiểm tra fixture 12 bảng và bản sao file DB hiện tại; migration cột có backup `.pre_finance_upgrade_<timestamp>.bak`; dữ liệu gốc không bị sửa. |
 | GUI và API đồng bộ | PARTIAL | API Booking được gọi trực tiếp và xác nhận cập nhật cùng SQLite; chưa chạy kiểm thử E2E qua từng thao tác GUI. Không sửa GUI trong giai đoạn này. |
-| MySQL script đúng 8 bảng và chạy trên phiên bản mục tiêu | PARTIAL / NOT RUN | Đếm tĩnh đúng 8 bảng, mục tiêu 8.0.16+; môi trường kiểm thử không có `mysql`, `mysqld`, `mariadb` hoặc Docker nên chưa thể chạy script thật. |
+| MySQL script đúng 8 bảng và chạy trên phiên bản mục tiêu | PASS (2026-12-19, MySQL 8.0.46) | Đã chạy thật: nạp sạch 8 bảng, 15 trigger, 3 function, 18 procedure, 13 view và seed (4/12/13/12/27/184/20/18). Lần chạy đầu phát hiện lỗi 1215: MySQL cấm khóa ngoại `ON UPDATE CASCADE` trên cột gốc của cột sinh `STORED`; `pay.active_booking_id` đã đổi sang `VIRTUAL`, khóa duy nhất vẫn chặn Pay đang hoạt động trùng Booking. |
 
 ## 7. Điều kiện để mở khóa giai đoạn GUI
 
 Chưa chuyển sang GUI cho tới khi hoàn tất các bước:
 
-1. Chủ dự án xác nhận bốn Booking có trạng thái hoàn thành trong tương lai và quyết định xử lý Booking #23 / Pay #18 / Hóa đơn #16 bằng dữ liệu chứng từ.
+1. Chủ dự án xác nhận bốn Booking lịch sử đã trả phòng sớm hay chưa (do chưa có `ngay_thuc_tra`) và đối soát Booking #23 / Pay #18 / Hóa đơn #16 bằng chứng từ.
 2. Đối soát Pay #11, ngày hoàn tiền thực tế, lý do hoàn và quan hệ với giao dịch Pay #1; không suy luận ngày hoàn từ `ngay_thanh_toan`.
 3. Chạy `hotel_management_8_tables.sql` trên MySQL 8.0.16+ hoặc cao hơn ở database thử nghiệm sạch; kiểm tra tạo 8 bảng, trigger, procedure, view và seed, rồi chạy các ca SQL tài chính / đặt phòng.
 4. Chạy smoke test GUI–API trên máy chạy ứng dụng trước khi bắt đầu nâng cấp giao diện.

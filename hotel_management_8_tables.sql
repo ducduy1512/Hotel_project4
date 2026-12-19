@@ -90,6 +90,7 @@ CREATE TABLE booking (
   khach_id INT NOT NULL,
   ngay_nhan DATE NOT NULL,
   ngay_tra DATE NOT NULL,
+  ngay_thuc_tra DATETIME DEFAULT NULL,
   trang_thai VARCHAR(30) NOT NULL DEFAULT 'CHO_XAC_NHAN',
   tien_phong_du_kien DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   tien_phu_phi_mua_cao_diem DECIMAL(12,2) NOT NULL DEFAULT 0.00,
@@ -141,8 +142,9 @@ CREATE TABLE pay (
   ngay_hoan_tien DATETIME DEFAULT NULL,
   ly_do_hoan_tien VARCHAR(500) DEFAULT NULL,
   -- At most one pending/successful payment for a Booking; failed/refunded attempts remain in history.
+  -- VIRTUAL (khong phai STORED): MySQL khong cho khoa ngoai ON UPDATE CASCADE tren cot goc cua cot sinh STORED (loi 1215).
   active_booking_id INT GENERATED ALWAYS AS
-    (CASE WHEN status IN ('CHO_THANH_TOAN','THANH_CONG') THEN booking_id ELSE NULL END) STORED,
+    (CASE WHEN status IN ('CHO_THANH_TOAN','THANH_CONG') THEN booking_id ELSE NULL END) VIRTUAL,
   tien_phong_ap_dung DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   tien_phu_phi_mua_cao_diem DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   ap_dung_mua_cao_diem TINYINT(1) NOT NULL DEFAULT 0,
@@ -522,7 +524,7 @@ SELECT p.id AS phong_id,p.so_phong,lp.id AS loai_phong_id,lp.ten AS loai_phong,
 FROM phong p JOIN loaiphong lp ON lp.id=p.loai_phong_id;
 
 CREATE VIEW v_chi_tiet_booking AS
-SELECT b.id AS booking_id,b.trang_thai AS trang_thai_booking,b.ngay_dat,b.ngay_nhan,b.ngay_tra,
+SELECT b.id AS booking_id,b.trang_thai AS trang_thai_booking,b.ngay_dat,b.ngay_nhan,b.ngay_tra,b.ngay_thuc_tra,
        DATEDIFF(b.ngay_tra,b.ngay_nhan) AS so_dem,k.id AS khach_id,k.ho_ten,k.cccd,k.sdt,
        p.id AS phong_id,p.so_phong,lp.ten AS loai_phong,lp.gia_co_ban,
        b.tien_phong_du_kien,b.tien_phu_phi_mua_cao_diem,
@@ -672,10 +674,6 @@ CREATE TRIGGER `trg_booking_before_insert` BEFORE INSERT ON `booking` FOR EACH R
         SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT = 'Trang thai Booking khong hop le';
     END IF;
-    IF NEW.trang_thai = 'HOAN_THANH' AND NEW.ngay_tra > CURRENT_DATE() THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Chua den ngay tra phong, khong the hoan thanh Booking';
-    END IF;
 
     -- Lock the room row so concurrent booking requests for the same room serialize.
     SELECT trang_thai INTO v_room_status
@@ -792,9 +790,10 @@ CREATE TRIGGER `trg_booking_before_update` BEFORE UPDATE ON `booking` FOR EACH R
         SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT = 'Ngay nhan va ngay tra khong hop le';
     END IF;
-    IF NEW.trang_thai = 'HOAN_THANH' AND NEW.ngay_tra > CURRENT_DATE() THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Chua den ngay tra phong, khong the hoan thanh Booking';
+
+    -- Admin may check out before the scheduled end date; record the real checkout time.
+    IF OLD.trang_thai = 'DANG_O' AND NEW.trang_thai = 'HOAN_THANH' THEN
+        SET NEW.ngay_thuc_tra = COALESCE(NEW.ngay_thuc_tra, CURRENT_TIMESTAMP);
     END IF;
 
     SET v_changed_room_or_dates =
@@ -818,7 +817,8 @@ CREATE TRIGGER `trg_booking_before_update` BEFORE UPDATE ON `booking` FOR EACH R
             OR NEW.khach_id <> OLD.khach_id
             OR NEW.ngay_nhan <> OLD.ngay_nhan
             OR NEW.ngay_tra <> OLD.ngay_tra
-            OR NEW.trang_thai <> OLD.trang_thai) THEN
+            OR NEW.trang_thai <> OLD.trang_thai
+            OR NOT (NEW.ngay_thuc_tra <=> OLD.ngay_thuc_tra)) THEN
         SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT = 'Booking da huy/hoan thanh khong duoc thay doi';
     END IF;
@@ -2295,7 +2295,7 @@ BEGIN
     END IF;
 
     -- Trigger trg_booking_after_update tự động giải phóng phong.trang_thai về SAN_SANG
-    UPDATE booking SET trang_thai = 'HOAN_THANH' WHERE id = p_booking_id;
+    UPDATE booking SET trang_thai = 'HOAN_THANH', ngay_thuc_tra = CURRENT_TIMESTAMP WHERE id = p_booking_id;
 
     COMMIT;
 
