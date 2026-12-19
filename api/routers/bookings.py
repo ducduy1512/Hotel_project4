@@ -52,6 +52,7 @@ def booking_select_sql(where_clause: str = "") -> str:
             b.ngay_dat,
             b.ngay_nhan,
             b.ngay_tra,
+            b.ngay_thuc_tra,
             b.trang_thai,
             b.tien_phong_du_kien,
             b.tien_phu_phi_mua_cao_diem,
@@ -325,6 +326,11 @@ def check_in_booking(booking_id: int, db=Depends(get_db)):
 
 @router.post("/{booking_id}/check-out")
 def check_out_booking(booking_id: int, db=Depends(get_db)):
+    """Admin check-out: only an in-house Booking can be completed.
+
+    The scheduled `ngay_tra` is retained; the database records the actual
+    checkout moment in `ngay_thuc_tra`, including an early checkout.
+    """
     return run_booking_status_procedure(booking_id, "sp_tra_phong", "Trả phòng thành công", db)
 
 

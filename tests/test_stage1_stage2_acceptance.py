@@ -309,7 +309,9 @@ def test_mysql_deployment_contract_includes_refund_and_race_guards():
     assert "SET NEW.ngay_hoan_tien = CURRENT_TIMESTAMP" in sql
     assert "ngay_hoan_tien >= p_tu_ngay" in sql
     assert "ngay_thanh_toan >= p_tu_ngay" in sql
-    assert "Chua den ngay tra phong, khong the hoan thanh Booking" in sql
+    assert "Chua den ngay tra phong, khong the hoan thanh Booking" not in sql
+    assert "ngay_thuc_tra DATETIME DEFAULT NULL" in sql
+    assert "ngay_thuc_tra = CURRENT_TIMESTAMP" in sql
     assert "FOR UPDATE" in sql
 
 
@@ -663,14 +665,28 @@ def test_sepay_webhook_commit_then_sidecar_failure_recovers_without_double_payme
         api_main.app.dependency_overrides.pop(get_db, None)
 
 
-def test_database_rejects_premature_booking_completion_and_immutable_refund_edits(monkeypatch, tmp_path):
+def test_admin_can_check_out_early_and_refund_fields_remain_immutable(monkeypatch, tmp_path):
     fresh_db(monkeypatch, tmp_path)
     conn = database.get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        with pytest.raises(sqlite3.IntegrityError, match="Chua den ngay tra"):
-            cursor.execute("UPDATE booking SET trang_thai='HOAN_THANH' WHERE id=21")
-        conn.rollback()
+        # A Booking scheduled far in the future can still be checked in and checked out early.
+        room_id, customer_id = get_room_and_customer(cursor)
+        booking_id = create_booking(cursor, room_id, customer_id, "2099-02-10", "2099-02-12")
+        callproc(cursor, "sp_xac_nhan_booking", [booking_id])
+        callproc(cursor, "sp_nhan_phong", [booking_id])
+
+        # Exercise the same API handler used by the Admin check-out button.
+        from api.routers.bookings import check_out_booking
+        api_result = check_out_booking(booking_id, db=conn)
+        assert api_result["trang_thai"] == "HOAN_THANH"
+        completed = api_result["booking"]
+        assert completed["trang_thai"] == "HOAN_THANH"
+        assert completed["ngay_tra"] == "2099-02-12"  # scheduled date remains unchanged
+        assert completed["ngay_thuc_tra"]  # actual checkout timestamp was recorded
+
+        cursor.execute("SELECT trang_thai FROM phong WHERE id=%s", (room_id,))
+        assert cursor.fetchone()["trang_thai"] == "SAN_SANG"
 
         callproc(cursor, "sp_hoan_tien", [1, "Lý do đã xác nhận"])
         with pytest.raises(sqlite3.IntegrityError, match="Ly do hoan tien da ghi"):

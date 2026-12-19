@@ -41,7 +41,7 @@ def _runtime_columns_missing(conn: sqlite3.Connection) -> bool:
     )}
     if "booking" in table_names:
         booking_columns = {row[1] for row in conn.execute("PRAGMA table_info(booking)")}
-        if "ngay_dat" not in booking_columns:
+        if not {"ngay_dat", "ngay_thuc_tra"}.issubset(booking_columns):
             return True
     if "pay" in table_names:
         pay_columns = {row[1] for row in conn.execute("PRAGMA table_info(pay)")}
@@ -85,6 +85,9 @@ def _ensure_runtime_columns(conn: sqlite3.Connection) -> None:
     if "ngay_dat" not in booking_columns:
         # Historical rows stay NULL: their original creation timestamp is unknown.
         conn.execute("ALTER TABLE booking ADD COLUMN ngay_dat TEXT")
+    if "ngay_thuc_tra" not in booking_columns:
+        # Historical completed bookings stay NULL because their actual checkout time is unknown.
+        conn.execute("ALTER TABLE booking ADD COLUMN ngay_thuc_tra TEXT DEFAULT NULL")
 
     table_names = {row[0] for row in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'"
@@ -131,6 +134,7 @@ def _refresh_runtime_triggers(conn: sqlite3.Connection) -> None:
     """Refresh changed business-rule triggers on an already initialized database."""
     for trigger in (
         "trg_booking_bi_validate", "trg_booking_bu_validate",
+        "trg_booking_au_checkout_timestamp",
         "trg_pay_bi_validate", "trg_pay_bu_validate",
         "trg_pay_au_refund_timestamp",
     ):
@@ -628,8 +632,14 @@ def _call_procedure(conn, name, args, dictionary):
             if b["trang_thai"]!=target[0]:
                 msg={"sp_xac_nhan_booking":"Chi xac nhan Booking dang o trang thai CHO_XAC_NHAN","sp_nhan_phong":"Chi nhan phong cho booking da xac nhan","sp_tra_phong":"Booking khong o trang thai dang o"}[name]
                 _raise(msg)
-            conn.raw.execute("UPDATE booking SET trang_thai=? WHERE id=?",(target[1],bid))
-            result_sets=[_rows(conn,"SELECT id AS booking_id,trang_thai FROM booking WHERE id=?",(bid,))]
+            if name == "sp_tra_phong":
+                conn.raw.execute(
+                    "UPDATE booking SET trang_thai=?, ngay_thuc_tra=datetime('now','localtime') WHERE id=?",
+                    (target[1], bid),
+                )
+            else:
+                conn.raw.execute("UPDATE booking SET trang_thai=? WHERE id=?", (target[1], bid))
+            result_sets=[_rows(conn,"SELECT id AS booking_id,trang_thai,ngay_thuc_tra FROM booking WHERE id=?",(bid,))]
         elif name == "sp_cap_nhat_booking":
             bid, room_id, customer_id, start, end = args
             current = _one(conn, "SELECT * FROM booking WHERE id=?", (bid,))
