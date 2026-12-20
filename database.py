@@ -175,7 +175,7 @@ def initialize_database() -> None:
             required = {"booking", "dichvu", "hoadon", "khach", "loaiphong", "muacaodiem", "pay", "phong"}
             if required.issubset(existing_tables) and (existing_tables - required):
                 # Upgrade the previous layout (which used helper tables for
-                # accounts, QR, webhook audit and room-season mapping) without
+                # accounts, QR metadata and room-season mapping) without
                 # losing the installed user's booking/payment history.
                 from sqlite_database.migrate_legacy import migrate_legacy_database
                 migrate_legacy_database(

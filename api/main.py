@@ -31,7 +31,6 @@ from api.routers import (
     rooms,
     services,
     customer_portal,
-    payment_gateway,
 )
 
 DATABASE_NAME = Path(DB_CONFIG["database"]).name
@@ -52,9 +51,6 @@ app.include_router(auth.router)
 
 # Customer-facing portal: every endpoint is scoped to the authenticated customer.
 app.include_router(customer_portal.router, dependencies=[Depends(require_customer)])
-
-# Public callback from the payment provider. This endpoint performs its own HMAC/API-key check.
-app.include_router(payment_gateway.router)
 
 # Every management endpoint requires an authenticated ADMIN account.
 # CUSTOMER accounts can register/login but cannot access the desktop admin API.

@@ -1,4 +1,4 @@
-"""Shared configuration and helpers for VietQR / SePay payment integration."""
+"""Shared configuration and helpers for VietQR / đối soát thủ công payment integration."""
 
 import os
 from pathlib import Path
@@ -28,7 +28,7 @@ def get_qr_config() -> dict:
             + " trong file .env rồi khởi động lại API."
         )
     if not re.fullmatch(r"[A-Za-z0-9_-]{2,30}", bank_code):
-        raise RuntimeError("PAYMENT_BANK_CODE không hợp lệ; hãy dùng mã ngân hàng VietQR/SePay.")
+        raise RuntimeError("PAYMENT_BANK_CODE không hợp lệ; hãy dùng mã ngân hàng VietQR/đối soát thủ công.")
     if not re.fullmatch(r"[0-9]{4,19}", account_number):
         raise RuntimeError("PAYMENT_BANK_ACCOUNT phải gồm 4-19 chữ số.")
     return {

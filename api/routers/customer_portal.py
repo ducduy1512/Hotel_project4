@@ -923,7 +923,7 @@ def get_customer_payment_status(
     try:
         cursor.execute(
             """SELECT py.id AS pay_id, py.booking_id, py.so_tien, py.method, py.status,
-                      q.payment_code, q.sepay_reference_code, q.received_amount, q.received_at
+                      q.payment_code, q.received_amount, q.received_at
                FROM pay py
                LEFT JOIN payment_qr q ON q.pay_id=py.id
                WHERE py.id=%s AND py.khach_id=%s""",

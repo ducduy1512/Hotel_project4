@@ -315,36 +315,6 @@ def test_mysql_deployment_contract_includes_refund_and_race_guards():
     assert "FOR UPDATE" in sql
 
 
-def test_webhook_processing_event_can_be_recovered_but_final_event_is_idempotent(monkeypatch, tmp_path):
-    from api.routers import sepay_event_store
-
-    path = tmp_path / "webhook_events.json"
-    monkeypatch.setattr(sepay_event_store, "EVENTS_PATH", path)
-    event = {
-        "transaction_id": "SEPAY-RECOVERY-001",
-        "processing_result": "PROCESSING",
-        "received_at": "2026-12-17 09:00:00",
-        "raw_payload": '{"id":"SEPAY-RECOVERY-001"}',
-    }
-
-    first_id = sepay_event_store.add_event(event)
-    assert first_id is not None
-    recovered_id = sepay_event_store.add_event({
-        **event,
-        "received_at": "2026-12-17 09:01:00",
-        "raw_payload": '{"id":"SEPAY-RECOVERY-001","retry":true}',
-    })
-    assert recovered_id == first_id
-    recovered = sepay_event_store.list_events()[0]
-    assert recovered["retry_count"] == 1
-    assert recovered["last_retry_at"] == "2026-12-17 09:01:00"
-    assert recovered["processing_result"] == "PROCESSING"
-
-    sepay_event_store.update_event(first_id, processing_result="PAID", processed_at="2026-12-17 09:01:01")
-    assert sepay_event_store.add_event(event) is None
-    final = sepay_event_store.list_events()[0]
-    assert final["processing_result"] == "PAID"
-
 
 def test_mysql_refund_procedure_accepts_reason_and_returns_refund_timestamp():
     sql = Path(__file__).resolve().parents[1].joinpath("hotel_management_8_tables.sql").read_text(encoding="utf-8")
@@ -540,9 +510,7 @@ def test_legacy_twelve_table_database_migrates_to_eight_tables_without_losing_re
         assert migrated.execute("SELECT COUNT(*) FROM dichvu").fetchone()[0] == 1
         assert migrated.execute("SELECT COUNT(*) FROM pay").fetchone()[0] == 1
         assert migrated.execute("SELECT COUNT(*) FROM hoadon").fetchone()[0] == 1
-        assert migrated.execute("SELECT payment_code,sepay_transaction_id FROM pay WHERE id=1").fetchone()[:] == (
-            "HTL00000001", "SEPAY-OLD-1"
-        )
+        assert migrated.execute("SELECT payment_code FROM pay WHERE id=1").fetchone()[0] == "HTL00000001"
         users = {row["username"]: row for row in migrated.execute(
             "SELECT id AS khach_id,username,role,auth_id,password_hash FROM khach WHERE username IS NOT NULL"
         )}
@@ -561,108 +529,8 @@ def test_legacy_twelve_table_database_migrates_to_eight_tables_without_losing_re
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
         )}
         assert len(old_tables) == 12
-        assert backup.execute("SELECT COUNT(*) FROM sepay_webhook_events").fetchone()[0] == 1
     finally:
         backup.close()
-
-    sidecar = tmp_path / "sepay_webhook_events.json"
-    assert sidecar.exists()
-    events = json.loads(sidecar.read_text(encoding="utf-8"))
-    assert len(events) == 1 and events[0]["transaction_id"] == "SEPAY-OLD-1"
-
-
-def test_sepay_webhook_commit_then_sidecar_failure_recovers_without_double_payment(monkeypatch, tmp_path):
-    import hashlib
-    import hmac
-    import time
-    from fastapi.testclient import TestClient
-    from api.database import get_db
-    from api.routers import payment_gateway, sepay_event_store
-
-    path = fresh_db(monkeypatch, tmp_path)
-    monkeypatch.setattr(sepay_event_store, "EVENTS_PATH", tmp_path / "sepay_events.json")
-    secret = "acceptance-test-secret"
-    monkeypatch.setenv("SEPAY_WEBHOOK_AUTH_MODE", "HMAC_SHA256")
-    monkeypatch.setenv("SEPAY_WEBHOOK_SECRET", secret)
-    monkeypatch.delenv("SEPAY_WEBHOOK_ACCOUNT_NUMBER", raising=False)
-    monkeypatch.delenv("PAYMENT_BANK_ACCOUNT", raising=False)
-
-    import api.main as api_main
-
-    def override_db():
-        connection = database.get_connection()
-        try:
-            yield connection
-        finally:
-            connection.close()
-
-    api_main.app.dependency_overrides[get_db] = override_db
-    original_update = payment_gateway.update_event
-    failed_once = {"value": False}
-
-    def fail_once(event_id, **changes):
-        if not failed_once["value"]:
-            failed_once["value"] = True
-            raise OSError("simulated process interruption after DB commit")
-        return original_update(event_id, **changes)
-
-    monkeypatch.setattr(payment_gateway, "update_event", fail_once)
-    payload = {
-        "id": "SEPAY-ACCEPTANCE-001",
-        "transferType": "in",
-        "transferAmount": 500000,
-        "content": "Thanh toan HTL00000015",
-        "accountNumber": "",
-        "gateway": "TEST BANK",
-        "referenceCode": "REF-ACCEPTANCE-001",
-        "transactionDate": "2026-12-17 09:00:00",
-    }
-    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    timestamp = str(int(time.time()))
-    signature = "sha256=" + hmac.new(
-        secret.encode("utf-8"), timestamp.encode("ascii") + b"." + raw, hashlib.sha256
-    ).hexdigest()
-    headers = {"X-SePay-Timestamp": timestamp, "X-SePay-Signature": signature}
-
-    try:
-        with TestClient(api_main.app) as client:
-            first = client.post("/api/webhooks/sepay", content=raw, headers=headers)
-            assert first.status_code == 500  # DB commit succeeded; audit JSON update was interrupted.
-
-            ledger = database.get_connection()
-            cursor = ledger.cursor(dictionary=True)
-            try:
-                cursor.execute("SELECT status,sepay_transaction_id,received_amount FROM pay WHERE id=15")
-                paid = cursor.fetchone()
-                assert paid == {
-                    "status": "THANH_CONG",
-                    "sepay_transaction_id": "SEPAY-ACCEPTANCE-001",
-                    "received_amount": 500000,
-                }
-            finally:
-                cursor.close()
-                ledger.close()
-
-            second = client.post("/api/webhooks/sepay", content=raw, headers=headers)
-            assert second.status_code == 200
-            assert second.json()["result"] == "DUPLICATE_ALREADY_APPLIED"
-
-            third = client.post("/api/webhooks/sepay", content=raw, headers=headers)
-            assert third.status_code == 200
-            assert third.json()["duplicate"] is True
-
-        events = sepay_event_store.list_events()
-        assert len(events) == 1
-        assert events[0]["processing_result"] == "DUPLICATE_ALREADY_APPLIED"
-        check = sqlite3.connect(path)
-        try:
-            assert check.execute(
-                "SELECT COUNT(*) FROM pay WHERE sepay_transaction_id='SEPAY-ACCEPTANCE-001'"
-            ).fetchone()[0] == 1
-        finally:
-            check.close()
-    finally:
-        api_main.app.dependency_overrides.pop(get_db, None)
 
 
 def test_admin_can_check_out_early_and_refund_fields_remain_immutable(monkeypatch, tmp_path):

@@ -188,18 +188,6 @@ def get_payments(db=Depends(get_db)):
         cursor.close()
 
 
-@router.get("/webhook-events")
-def get_payment_webhook_events(
-    limit: int = Query(default=100, ge=1, le=500),
-    db=Depends(get_db),
-):
-    """ADMIN audit view for SePay callbacks, including unmatched/amount-mismatch transfers."""
-    from api.routers.sepay_event_store import list_events
-
-    rows = list_events(limit)
-    return {"total": len(rows), "events": rows}
-
-
 @router.get("/{payment_id:int}")
 def get_payment(payment_id: int, db=Depends(get_db)):
     cursor = db.cursor(dictionary=True)
