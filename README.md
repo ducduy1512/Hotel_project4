@@ -32,7 +32,7 @@ Trong lần chạy đầu tiên, ứng dụng tự tạo `data/hotel_management.
 
 Lưu ý dữ liệu lịch sử: với database nâng cấp từ bản cũ, `booking.ngay_dat` và `booking.ngay_thuc_tra` của các Booking cũ để NULL (không rõ thời điểm gốc, không suy đoán); Pay hoàn tiền cũ có thể thiếu `ngay_hoan_tien` / hóa đơn. Đây là thiết kế có chủ đích, được đối soát bằng `sqlite_database/finance_reconciliation_audit.sql`.
 
-Các dữ liệu hỗ trợ được gộp mà không tạo thêm bảng vật lý: thông tin đăng nhập lưu trong `khach`; thông tin VietQR/SePay lưu trong `pay`; lịch sử webhook lưu tại `data/sepay_webhook_events.json`. Quan hệ mùa cao điểm đã đổi từ bảng nối nhiều-nhiều thành `muacaodiem.phong_id` và `muacaodiem.he_so_gia`, tức mỗi phòng có bản ghi mùa cao điểm riêng. Ba tên cũ `users`, `payment_qr`, `phong_muacaodiem` vẫn có view tương thích trong SQLite; view không phải bảng vật lý.
+Các dữ liệu hỗ trợ được gộp mà không tạo thêm bảng vật lý: thông tin đăng nhập lưu trong `khach`; thông tin VietQR lưu trong `pay`; không có webhook hay dịch vụ xác nhận thanh toán tự động. Admin xác nhận thủ công sau khi đối chiếu giao dịch ngân hàng. Quan hệ mùa cao điểm đã đổi từ bảng nối nhiều-nhiều thành `muacaodiem.phong_id` và `muacaodiem.he_so_gia`, tức mỗi phòng có bản ghi mùa cao điểm riêng. Ba tên cũ `users`, `payment_qr`, `phong_muacaodiem` vẫn có view tương thích trong SQLite; view không phải bảng vật lý.
 
 Database chỉ được khởi tạo và nạp dữ liệu mẫu khi file chưa tồn tại. Các file chạy thực tế trong `data/` (`*.db`, `*.bak`, `.auth_secret`) là dữ liệu cục bộ, không nằm trong bản đóng gói và không được commit; chạy `python app.py` sẽ tự tạo lại từ `sqlite_database/`. Khi phát hiện database cũ có các bảng hỗ trợ trước đây, ứng dụng tự chạy migration sang 8 bảng, tạo bản sao `.pre_8_tables.bak` trước khi thay đổi và giữ lại dữ liệu nghiệp vụ. Những lần chạy sau sử dụng database cục bộ hiện có, không xóa hoặc nạp đè dữ liệu.
 
@@ -46,7 +46,7 @@ Sau khi nhóm đẩy code mới lên GitHub, người dùng chạy `git pull` r�
 
 SQLite không hỗ trợ Stored Procedure theo cú pháp MySQL. Những procedure được API sử dụng đã được chuyển thành logic Python trong `database.py`; 17 trigger nghiệp vụ (cùng 4 trigger adapter) và 10 view có phiên bản SQLite riêng. Các API hiện tại vẫn sử dụng chung luồng nghiệp vụ đặt phòng, snapshot giá từng đêm, phụ thu mùa cao điểm, dịch vụ, thanh toán và hóa đơn.
 
-## Cấu hình tùy chọn và thanh toán QR / SePay
+## Cấu hình tùy chọn và thanh toán QR / cổng thanh toán tự động (đã loại bỏ)
 
 Không cần tạo file `.env` để khởi động ứng dụng. Khóa ký token được tự tạo và lưu cục bộ tại `data/.auth_secret`.
 
@@ -62,7 +62,6 @@ PAYMENT_ACCOUNT_NAME=TEN_CHU_TAI_KHOAN
 
 Thay `VCB`, `SO_TAI_KHOAN_THAT` và `TEN_CHU_TAI_KHOAN` bằng thông tin đúng của tài khoản nhận tiền. Lưu `.env` rồi khởi động lại API. Không sử dụng ví dụ trên như thông tin ngân hàng thật.
 
-Để nhận callback SePay thực tế, cần cấu hình thêm webhook, chế độ xác thực và secret theo tài khoản SePay của môi trường triển khai. Không commit `.env`, API key hoặc secret thật lên GitHub.
 
 ## Lưu ý về file SQL MySQL cũ
 
@@ -87,7 +86,7 @@ Báo cáo hiển thị chi tiết theo từng giao dịch Pay/hóa đơn: khách
 
 ## Tình trạng nghiệm thu tài chính và Database (17/12/2026)
 
-Bản cập nhật hiện có test hồi quy cho Booking create/update/cancel và chống chồng lịch (bao gồm concurrency), tổng dịch vụ vào hóa đơn, chống thanh toán/hoàn tiền trùng, doanh thu tách ngày thu và ngày hoàn, Customer ownership, migration database cũ và SePay webhook retry. Chạy `python -m pytest -q` để chạy bộ test; biên bản chi tiết nằm tại `docs/GIAI_DOAN_1_2_KIEM_THU_NGHIEM.md`.
+Bản cập nhật hiện có test hồi quy cho Booking create/update/cancel và chống chồng lịch (bao gồm concurrency), tổng dịch vụ vào hóa đơn, chống thanh toán/hoàn tiền trùng, doanh thu tách ngày thu và ngày hoàn, Customer ownership, migration database cũ và xác nhận thanh toán thủ công bởi Admin retry. Chạy `python -m pytest -q` để chạy bộ test; biên bản chi tiết nằm tại `docs/GIAI_DOAN_1_2_KIEM_THU_NGHIEM.md`.
 
 **Lưu ý dữ liệu lịch sử:** một số Booking cũ có trạng thái `HOAN_THANH` dù `ngay_tra` dự kiến nằm trong tương lai. Phiên bản hiện tại cho phép Admin trả phòng sớm và ghi nhận `ngay_thuc_tra`; các dòng lịch sử chưa có thời điểm trả thực tế được giữ `NULL` để đối soát, không tự suy đoán. Các ngoại lệ tài chính cũ (nếu còn) cần được kiểm tra bằng `sqlite_database/finance_reconciliation_audit.sql`. Script MySQL cần được kiểm thử riêng trên MySQL Server.
 
@@ -97,3 +96,12 @@ Script `hotel_management_8_tables.sql` ghi rõ yêu cầu **MySQL 8.0.16+**. Ứ
 ## Nâng cấp Dashboard Admin / Customer (17/12/2026)
 
 Giao diện HTML5 hiện có Dashboard Admin mới với 6 chỉ số vận hành, tổng hợp trạng thái Booking/phòng, thao tác nhanh, Booking và Pay gần đây. Customer Portal có tổng quan Booking, Booking đang xử lý, số hóa đơn và Booking sắp tới; thông tin lấy từ các API customer-scoped hiện hữu. Sidebar được chia nhóm theo vai trò, có menu responsive cho màn hình nhỏ. Không thay đổi schema hoặc nghiệp vụ, không thay đổi các trang Tkinter, và giữ nguyên tìm kiếm Booking trong báo cáo doanh thu. Xem `docs/UI_DASHBOARD_ADMIN_CUSTOMER_UPGRADE.md`.
+
+
+## Thanh toán QR không tích hợp SePay
+
+- Cấu hình `PAYMENT_BANK_CODE`, `PAYMENT_BANK_ACCOUNT`, `PAYMENT_ACCOUNT_NAME` trong `.env`.
+- Khách chọn chuyển khoản, hệ thống tạo VietQR kèm số tiền và mã `payment_code` (ví dụ `HTL00000015`).
+- Khách chuyển tiền qua ứng dụng ngân hàng. Ứng dụng khách sạn không nhận webhook và không tự xác nhận giao dịch.
+- Admin kiểm tra giao dịch trên tài khoản ngân hàng, đối chiếu đúng tài khoản nhận, số tiền và nội dung chuyển khoản, sau đó cập nhật Pay từ `CHO_THANH_TOAN` sang `THANH_CONG`. API chỉ chấp nhận xác nhận khi hóa đơn tồn tại và tổng tiền khớp.
+- Không cần tạo tài khoản dịch vụ trung gian, Secret, API Key hay URL webhook.

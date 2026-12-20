@@ -37,12 +37,8 @@ __pycache__/
 .env
 data/*.db
 data/.auth_secret
-data/sepay_webhook_events.json
 
-# Local runtime, IDE & cache
-.idea/
-__pycache__/
-*.py[cod]
+# Local runtime & secrets
 .env
 data/*.db
 data/.auth_secret

@@ -141,7 +141,7 @@ class CustomerPortalPage:
         tk.Button(actions, text="TẠO HÓA ĐƠN / YÊU CẦU THANH TOÁN", command=self.request_payment,
                   bg=self.GREEN, fg="white", relief="flat", padx=12, pady=8).pack(side="right")
         tk.Label(self.bookings_tab,
-                 text="Chuyển khoản QR được đối soát tự động qua SePay khi hệ thống nhận webhook hợp lệ. Tiền mặt/thẻ vẫn cần nhân viên xác nhận.",
+                 text="Khách chuyển khoản theo mã QR VietQR; Admin kiểm tra giao dịch trên tài khoản ngân hàng và xác nhận thủ công trên hệ thống.",
                  bg="white", fg="#475569", wraplength=930, justify="left").pack(anchor="w", pady=(9, 0))
 
     def _build_invoices_tab(self):
@@ -455,7 +455,7 @@ class CustomerPortalPage:
         method = self.method_var.get().strip()
         confirmation = (
             f"Tạo hóa đơn cho Booking #{booking_id} bằng {method}?\n\n"
-            + ("Sau khi tạo, ứng dụng sẽ hiển thị QR để chuyển khoản. Pay chỉ tự chuyển THÀNH CÔNG khi SePay xác thực tiền vào đúng số tiền và nội dung."
+            + ("Sau khi tạo, ứng dụng sẽ hiển thị QR để chuyển khoản. Pay chỉ chuyển sang THANH_CONG sau khi Admin kiểm tra số tiền và nội dung chuyển khoản thực tế."
                if method == "CHUYEN_KHOAN" else
                "Giao dịch sẽ ở trạng thái CHỜ THANH TOÁN cho đến khi nhân viên xác nhận đã nhận tiền.")
         )
