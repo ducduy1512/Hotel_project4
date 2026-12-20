@@ -20,9 +20,9 @@ Các bảng nghiệp vụ chính tiếp tục giữ khóa chính/khóa ngoại v
 | Cấu trúc cũ | Cách lưu mới | Lý do |
 |---|---|---|
 | `users` | Gộp vào `khach` qua `auth_id`, `username`, `password_hash`, `role`, `is_active`, `created_at` | Giữ đăng nhập và phân quyền mà không tạo bảng thứ 9 |
-| `payment_qr` | Gộp vào `pay` qua `payment_code`, `qr_created_at`, `sepay_transaction_id`, `sepay_reference_code`, `received_amount`, `received_account_number`, `received_at` | Giữ tạo QR, đối soát callback và trạng thái thanh toán |
+| `payment_qr` | Gộp vào `pay` qua `payment_code`, `qr_created_at`, `cổng thanh toán tự động (đã loại bỏ)_transaction_id`, `cổng thanh toán tự động (đã loại bỏ)_reference_code`, `received_amount`, `received_account_number`, `received_at` | Giữ tạo QR, đối soát callback và trạng thái thanh toán |
 | `phong_muacaodiem` | Bỏ bảng nối; chuyển `phong_id` và `he_so_gia` vào `muacaodiem` | Mỗi bản ghi mùa cao điểm thuộc một phòng, đúng ERD mục tiêu |
-| `sepay_webhook_events` | Chuyển thành file JSON `data/sepay_webhook_events.json` | Giữ nhật ký callback nhưng không tăng số bảng SQL |
+| `sepay_webhook_events` | Loại bỏ hoàn toàn | Không còn webhook; Admin đối chiếu ngân hàng và xác nhận Pay thủ công |
 
 SQLite có ba view tương thích tên cũ `users`, `payment_qr`, `phong_muacaodiem`; các view này không được tính là bảng vật lý. Các view báo cáo `v_*` cũng chỉ là view.
 
@@ -32,7 +32,7 @@ SQLite có ba view tương thích tên cũ `users`, `payment_qr`, `phong_muacaod
 - Mùa cao điểm: thao tác áp dụng cho tất cả phòng tạo một dòng `muacaodiem` cho từng phòng trong cùng transaction; giao diện vẫn chọn phòng, ngày bắt đầu, ngày kết thúc và hệ số như trước.
 - Đặt phòng: trigger tiếp tục chặn ngày không hợp lệ, phòng bảo trì và lịch Booking bị chồng lấn; snapshot giá từng đêm được giữ trên Booking.
 - Dịch vụ: danh mục dịch vụ chung, dịch vụ mặc định của phòng và dịch vụ gắn Booking vẫn được hỗ trợ.
-- Thanh toán: Pay giữ thông tin giao dịch, QR và dữ liệu đối soát; webhook SePay vẫn kiểm tra mã thanh toán, số tiền và trạng thái.
+- Thanh toán: Pay giữ thông tin giao dịch, QR và dữ liệu đối soát; xác nhận thanh toán thủ công bởi Admin vẫn kiểm tra mã thanh toán, số tiền và trạng thái.
 - Hóa đơn: mỗi Pay có tối đa một hóa đơn; tổng hóa đơn gồm tiền phòng, phụ thu mùa cao điểm và dịch vụ.
 - GUI: không thay đổi bố cục hoặc tên chức năng; thay đổi tập trung ở schema, migration và truy vấn backend.
 

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ERD Chen – Hotel Management</title>
+<style>
+body{margin:0;font:14px/1.45 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;color:#17202a;background:#fff}
+header{padding:16px 24px 6px}
+h1{margin:0 0 2px;font-size:21px;font-weight:600}
+header p{margin:0;color:#52606d;max-width:980px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:8px 24px;position:sticky;top:0;background:#fffffff2;border-bottom:1px solid #dde3ea;z-index:2}
+.bar button{font:inherit;padding:3px 12px;border:1px solid #9aa7b5;background:#fff;border-radius:4px;cursor:pointer}
+.bar button:hover{background:#eef3f8}
+.bar label{display:flex;gap:6px;align-items:center;cursor:pointer}
+#wrap{overflow:auto;height:calc(100vh - 118px);background-color:#fff;
+  background-image:linear-gradient(#e9edf2 1px,transparent 1px),linear-gradient(90deg,#e9edf2 1px,transparent 1px);background-size:20px 20px}
+svg{display:block}
+.notes{padding:14px 24px 28px;color:#52606d;font-size:13px;max-width:980px}
+.notes code{font:12px ui-monospace,Menlo,Consolas,monospace;color:#17202a}
+</style>
+</head>
+<body>
+<header>
+  <h1>ERD Chen – Hotel Management (8 thực thể)</h1>
+  <p>Mỗi thực thể ứng với một bảng trong <code>hotel_management_8_tables.sql</code>; thuộc tính lấy từ đúng các cột của bảng. Cuộn hoặc kéo để di chuyển, dùng nút phóng to / thu nhỏ để xem chi tiết.</p>
+</header>
+<div class="bar">
+  <button id="zin">Phóng to +</button><button id="zout">Thu nhỏ −</button><button id="zfit">Vừa chiều rộng</button>
+  <label><input type="checkbox" id="showFk"> Hiện cả thuộc tính khóa ngoại</label>
+  <button id="dl">Tải SVG</button>
+</div>
+<div id="wrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg" font-family="IBM Plex Sans, Segoe UI, Arial, sans-serif"></svg></div>
+<div class="notes">
+  Ký hiệu: hình chữ nhật = thực thể; hình elip = thuộc tính (gạch chân = khóa chính, nét đứt = thuộc tính suy diễn, ở đây là cột sinh <code>active_booking_id</code> của MySQL); hình thoi = quan hệ; <b>1</b>/<b>N</b> = bản số.
+  Khóa ngoại được thể hiện bằng quan hệ nên mặc định không vẽ thành elip; bật ô "Hiện cả thuộc tính khóa ngoại" nếu cần đối chiếu từng cột.
+  <code>DichVu.phong_id</code> và <code>DichVu.booking_id</code> cho phép NULL (dịch vụ mặc định gắn phòng, dịch vụ tùy chọn gắn booking).
+</div>
+
+<script>
+/* Thuộc tính: "*" khóa chính, "^" khóa ngoại, "~" suy diễn (cột sinh). Tên cột đúng như SQL. */
+const E={
+ LoaiPhong:{x:330,y:1050,a:["*id","ten","gia_co_ban","suc_chua"]},
+ Phong:{x:1300,y:1050,a:["*id","so_phong","trang_thai","^loai_phong_id"]},
+ MuaCaoDiem:{x:1300,y:300,a:["*id","tu_ngay","den_ngay","he_so_gia","^phong_id"]},
+ DichVu:{x:2400,y:300,a:["*id","ten","don_gia","so_luong","loai_dichvu","nhom_dich_vu","don_vi_tinh","dang_hoat_dong","^phong_id","^booking_id"]},
+ Booking:{x:2400,y:1050,a:["*id","ngay_dat","ngay_nhan","ngay_tra","ngay_thuc_tra","trang_thai","tien_phong_du_kien","tien_phu_phi_mua_cao_diem","ap_dung_mua_cao_diem","chi_tiet_mua_cao_diem","^phong_id","^khach_id"]},
+ Khach:{x:2400,y:2000,a:["*id","ho_ten","cccd","sdt","auth_id","username","password_hash","role","is_active","created_at"]},
+ Pay:{x:3600,y:1550,a:["*id","ngay_thanh_toan","so_tien","method","status","ngay_hoan_tien","ly_do_hoan_tien","~active_booking_id","tien_phong_ap_dung","tien_phu_phi_mua_cao_diem","ap_dung_mua_cao_diem","chi_tiet_mua_cao_diem","payment_code","qr_created_at","received_amount","received_account_number","received_at","^booking_id","^khach_id"]},
+ HoaDon:{x:5100,y:1550,a:["*id","tien_phong","tien_phu_phi_mua_cao_diem","tien_dich_vu","tong_tien","ngay_lap","^pay_id"]}
+};
+/* [thực thể 1, thực thể 2, nhãn, bản số 1, bản số 2] */
+const R=[
+ ["LoaiPhong","Phong","Phân loại","1","N"],
+ ["Phong","MuaCaoDiem","Áp dụng","1","N"],
+ ["Phong","Booking","Được đặt","1","N"],
+ ["Phong","DichVu","Cung cấp","1","N"],
+ ["Booking","DichVu","Dùng","1","N"],
+ ["Khach","Booking","Tạo","1","N"],
+ ["Booking","Pay","Thanh toán","1","N"],
+ ["Khach","Pay","Thực hiện","1","N"],
+ ["Pay","HoaDon","Xuất hóa đơn","1","1"]
+];
+const NS="http://www.w3.org/2000/svg",EW=140,EH=52,AH=30,STROKE="#2b3a4a";
+const svg=document.getElementById("svg"),wrap=document.getElementById("wrap");
+let zoom=1,vb;
+const camel=s=>s.replace(/_([a-z])/g,(m,c)=>c.toUpperCase());
+const el=(n,a,p)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;};
+const txtW=s=>Math.max(60,s.length*6.9+26);
+
+function build(){
+  svg.innerHTML="";
+  const showFk=document.getElementById("showFk").checked;
+  const gLines=el("g",{},svg),gShapes=el("g",{},svg),gText=el("g",{},svg);
+  const pos={},dia=[];
+  R.forEach(([a,b,l,ca,cb])=>{
+    const m={x:(E[a].x+E[b].x)/2,y:(E[a].y+E[b].y)/2};
+    dia.push({a,b,l,ca,cb,x:m.x,y:m.y});
+  });
+  let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+  const grow=(x,y,rx,ry)=>{minX=Math.min(minX,x-rx);maxX=Math.max(maxX,x+rx);minY=Math.min(minY,y-ry);maxY=Math.max(maxY,y+ry);};
+
+  /* thuộc tính */
+  for(const n in E){
+    const e=E[n],items=e.a.filter(s=>showFk||s[0]!=="^").map(s=>{
+      const k=/[*^~]/.test(s[0])?s[0]:"",name=k?s.slice(1):s,label=camel(name);
+      return{k,label,w:txtW(label)};});
+    const ex=dia.filter(d=>d.a===n||d.b===n).map(d=>Math.atan2(d.y-e.y,d.x-e.x));
+    const maxW=Math.max(...items.map(i=>i.w)),avg=items.reduce((s,i)=>s+i.w,0)/items.length;
+    const unit=avg*0.85+26;
+    const R0=Math.max(150,50+maxW/2+EW/2-10),step=maxW*0.5+AH+50;
+    let left=items.slice(),ring=0;
+    while(left.length){
+      const r=R0+ring*step,N=720,ok=[];
+      for(let i=0;i<N;i++){
+        const th=-Math.PI+(i+.5)*2*Math.PI/N,half=Math.asin(Math.min(1,(AH+34)/r));
+        if(!ex.some(a=>Math.abs(Math.atan2(Math.sin(th-a),Math.cos(th-a)))<half))ok.push(th);
+      }
+      const cap=Math.max(1,Math.floor(ok.length/N*2*Math.PI*r/unit));
+      const ringsLeft=Math.ceil(left.length/cap),m=Math.ceil(left.length/ringsLeft);
+      const take=left.splice(0,m);
+      take.forEach((it,j)=>{
+        const th=ok[Math.min(ok.length-1,Math.floor((j+.25+.5*(ring%2))/m*ok.length))],x=e.x+r*Math.cos(th),y=e.y+r*Math.sin(th);
+        const rx=it.w/2,ry=AH/2;
+        el("line",{x1:e.x,y1:e.y,x2:x,y2:y,stroke:STROKE,"stroke-width":1},gLines);
+        el("ellipse",{cx:x,cy:y,rx,ry,fill:it.k==="^"?"#fff3d6":"#fff",stroke:STROKE,"stroke-width":1.3,"stroke-dasharray":it.k==="~"?"5 3":""},gShapes);
+        const t=el("text",{x,y:y+4,"text-anchor":"middle","font-size":12,fill:"#17202a"},gText);t.textContent=it.label;
+        if(it.k==="*")t.setAttribute("text-decoration","underline");
+        grow(x,y,rx,ry);
+      });
+      ring++;
+    }
+  }
+  /* quan hệ */
+  dia.forEach(d=>{
+    const A=E[d.a],B=E[d.b],w=84,h=40;
+    [[A,d.ca],[B,d.cb]].forEach(([en,card])=>{
+      el("line",{x1:en.x,y1:en.y,x2:d.x,y2:d.y,stroke:STROKE,"stroke-width":1.4},gLines);
+      const dx=d.x-en.x,dy=d.y-en.y,L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L;
+      const t=el("text",{x:en.x+ux*(EW/2+38)-uy*14,y:en.y+uy*(EH/2+38)+ux*14+5,"text-anchor":"middle","font-size":15,"font-weight":700,fill:"#c2410c"},gText);
+      t.textContent=card;
+    });
+    el("polygon",{points:`${d.x},${d.y-h} ${d.x+w},${d.y} ${d.x},${d.y+h} ${d.x-w},${d.y}`,fill:"#fff",stroke:STROKE,"stroke-width":1.5},gShapes);
+    const parts=d.l.length>9?[d.l.split(" ").slice(0,Math.ceil(d.l.split(" ").length/2)).join(" "),d.l.split(" ").slice(Math.ceil(d.l.split(" ").length/2)).join(" ")]:[d.l];
+    const t=el("text",{x:d.x,y:d.y+(parts.length>1?-2:4),"text-anchor":"middle","font-size":13,fill:"#17202a"},gText);
+    parts.forEach((p,i)=>{const s=el("tspan",{x:d.x,dy:i?15:0},t);s.textContent=p;});
+    grow(d.x,d.y,w,h);
+  });
+  /* thực thể */
+  for(const n in E){
+    const e=E[n];
+    el("rect",{x:e.x-EW/2,y:e.y-EH/2,width:EW,height:EH,fill:"#dbe8f6",stroke:STROKE,"stroke-width":2},gShapes);
+    const t=el("text",{x:e.x,y:e.y+5,"text-anchor":"middle","font-size":15,"font-weight":600,fill:"#0f2236"},gText);t.textContent=n;
+    grow(e.x,e.y,EW/2,EH/2);
+  }
+  const p=40;vb=[minX-p,minY-p,maxX-minX+2*p,maxY-minY+2*p];
+  svg.setAttribute("viewBox",vb.join(" "));apply();
+}
+function apply(){svg.setAttribute("width",vb[2]*zoom);svg.setAttribute("height",vb[3]*zoom);}
+function fit(){zoom=Math.min(1,(wrap.clientWidth-4)/vb[2]);apply();}
+document.getElementById("zin").onclick=()=>{zoom*=1.25;apply();};
+document.getElementById("zout").onclick=()=>{zoom/=1.25;apply();};
+document.getElementById("zfit").onclick=fit;
+document.getElementById("showFk").onchange=()=>{build();fit();};
+document.getElementById("dl").onclick=()=>{
+  const c=svg.cloneNode(true);c.setAttribute("width",vb[2]);c.setAttribute("height",vb[3]);
+  const bg=document.createElementNS(NS,"rect");["x","y"].forEach((k,i)=>bg.setAttribute(k,vb[i]));bg.setAttribute("width",vb[2]);bg.setAttribute("height",vb[3]);bg.setAttribute("fill","#fff");c.insertBefore(bg,c.firstChild);
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(c)],{type:"image/svg+xml"}));
+  a.download="erd_chen_hotel_management.svg";a.click();
+};
+build();fit();addEventListener("resize",()=>{});
+</script>
+</body>
+</html>

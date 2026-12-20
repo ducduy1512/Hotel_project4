@@ -97,11 +97,9 @@ CREATE TABLE IF NOT EXISTS pay (
     tien_phu_phi_mua_cao_diem NUMERIC NOT NULL DEFAULT 0.00,
     ap_dung_mua_cao_diem INTEGER NOT NULL DEFAULT 0,
     chi_tiet_mua_cao_diem TEXT DEFAULT NULL,
-    -- Thong tin VietQR / SePay duoc luu tren PAY thay cho bang payment_qr rieng.
+    -- Thong tin VietQR duoc luu tren PAY; Admin xac nhan giao dich thu cong.
     payment_code TEXT UNIQUE,
     qr_created_at TEXT,
-    sepay_transaction_id TEXT UNIQUE,
-    sepay_reference_code TEXT,
     received_amount NUMERIC,
     received_account_number TEXT,
     received_at TEXT,
@@ -166,7 +164,7 @@ END;
 
 CREATE VIEW IF NOT EXISTS payment_qr AS
 SELECT id AS pay_id, payment_code, qr_created_at AS created_at,
-       sepay_transaction_id, sepay_reference_code, received_amount,
+       received_amount,
        received_account_number, received_at
 FROM pay
 WHERE payment_code IS NOT NULL;
@@ -186,8 +184,6 @@ BEGIN
     UPDATE pay
        SET payment_code = NEW.payment_code,
            qr_created_at = NEW.created_at,
-           sepay_transaction_id = NEW.sepay_transaction_id,
-           sepay_reference_code = NEW.sepay_reference_code,
            received_amount = NEW.received_amount,
            received_account_number = NEW.received_account_number,
            received_at = NEW.received_at
@@ -198,7 +194,6 @@ CREATE TRIGGER IF NOT EXISTS trg_payment_qr_delete
 INSTEAD OF DELETE ON payment_qr
 BEGIN
     UPDATE pay SET payment_code=NULL, qr_created_at=NULL,
-        sepay_transaction_id=NULL, sepay_reference_code=NULL,
         received_amount=NULL, received_account_number=NULL, received_at=NULL
     WHERE id = OLD.pay_id;
 END;

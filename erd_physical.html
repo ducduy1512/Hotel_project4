@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ERD vật lý – Hotel Management</title>
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--ink:#1d2733;--mut:#6b7886;--line:#e3e8ee;--edge:#8a94a0;--pk:#0f766e;--fk:#b45309;--uq:#6d28d9;--gen:#64748b;--hl:#fff7e0;--ibox:#eef1f5}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1720;--card:#17222e;--ink:#e6edf3;--mut:#93a4b5;--line:#2a3a4b;--edge:#8da2b8;--pk:#2dd4bf;--fk:#fbbf24;--uq:#a78bfa;--gen:#94a3b8;--hl:#2a2a14;--ibox:#1f2d3b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:16px 16px}
+header{padding:16px 24px 4px;max-width:1100px}
+h1{margin:0 0 2px;font-size:21px;font-weight:600}
+header p{margin:0;color:var(--mut)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:8px 24px;color:var(--mut);font-size:13px}
+.bar label{display:flex;gap:6px;align-items:center;cursor:pointer;color:var(--ink)}
+.key span{display:inline-block;padding:0 6px;border-radius:3px;font:700 10.5px/16px ui-monospace,Menlo,Consolas,monospace;color:#fff;margin:0 4px 0 8px}
+.wrap{overflow:auto;padding:6px 24px 24px}
+#canvas{position:relative;margin:0 auto}
+svg{position:absolute;inset:0;pointer-events:none}
+.tbl{position:absolute;width:350px;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;box-shadow:0 1px 3px rgba(20,30,50,.12);cursor:pointer}
+.tbl h3{margin:0;height:34px;line-height:32px;text-align:center;color:#1d2733;font-size:15px;font-weight:600;border-top:3px solid var(--c)}
+.tbl h3{background:var(--bg2)}
+.row{height:22px;display:flex;align-items:center;gap:6px;padding:0 8px;font-size:12.5px}
+.row:hover{background:var(--hl)}
+.row b{flex:1;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row i{font:normal 11.5px ui-monospace,Menlo,Consolas,monospace;color:var(--mut)}
+.tag{font:700 9.5px/14px ui-monospace,Menlo,Consolas,monospace;color:#fff;padding:0 4px;border-radius:3px;min-width:25px;text-align:center}
+.PK{background:var(--pk)}.FK{background:var(--fk)}.UQ{background:var(--uq)}.GEN{background:var(--gen)}.none{visibility:hidden}
+.idx{margin:6px 8px 8px;padding:6px 8px 8px;background:var(--ibox);border-radius:6px}
+.idx div:first-child{font-size:11.5px;font-weight:600;color:var(--mut);margin-bottom:4px}
+.idx div+div{background:var(--card);border-radius:4px;padding:3px 8px;margin-top:4px;font:11.5px ui-monospace,Menlo,Consolas,monospace}
+path.rel{fill:none;stroke:var(--edge);stroke-width:1.6}
+.dim{opacity:.18}
+.notes{max-width:1100px;padding:0 24px 28px;color:var(--mut);font-size:13px}
+.notes code{font:12px ui-monospace,Menlo,Consolas,monospace;color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+  <h1>ERD vật lý – Hotel Management (8 bảng)</h1>
+  <p>Theo <code>hotel_management_8_tables.sql</code> (MySQL 8.0.16+) và <code>sqlite_database/schema.sql</code>. Nhấn vào một bảng để làm nổi bật quan hệ của nó.</p>
+</header>
+<div class="bar">
+  <label><input type="checkbox" id="keysOnly"> Chỉ hiện cột khóa</label>
+  <span class="key"><span class="PK">PK</span>khóa chính<span class="FK">FK</span>khóa ngoại<span class="UQ">UQ</span>duy nhất<span class="GEN">GEN</span>cột sinh</span>
+  <span>Tên đậm = NOT NULL, tên thường = cho phép NULL. Đầu chân quạ = phía "nhiều".</span>
+</div>
+<div class="wrap"><div id="canvas"></div></div>
+<div class="notes">
+  <code>pay.active_booking_id</code> là cột sinh (VIRTUAL) của MySQL để ép mỗi booking chỉ có một Pay đang chờ hoặc thành công (<code>uq_pay_one_active_per_booking</code>); SQLite dùng partial unique index nên không có cột này.
+  Ràng buộc CHECK quan trọng: <code>booking.ngay_tra &gt; ngay_nhan</code>, <code>muacaodiem.he_so_gia</code> ∈ {0.10, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.60}, <code>hoadon.tong_tien = tien_phong + tien_phu_phi_mua_cao_diem + tien_dich_vu</code>. Mọi FK dùng <code>ON DELETE RESTRICT ON UPDATE CASCADE</code>.
+</div>
+
+<script>
+/* Cột: [tên, kiểu, cờ...] cờ: PK FK UQ GEN, N = cho phép NULL. idx = các index không phải khóa chính/duy nhất. */
+const T={
+ loaiphong:{x:20,y:20,c:"#e8458c",bg:"#fde7f0",cols:[["id","int","PK"],["ten","varchar(100)","UQ"],["gia_co_ban","decimal(12,2)"],["suc_chua","int"]],idx:[]},
+ phong:{x:440,y:20,c:"#8b5cf6",bg:"#efe9fe",cols:[["id","int","PK"],["so_phong","varchar(20)","UQ"],["loai_phong_id","int","FK"],["trang_thai","varchar(30)"]],idx:["loai_phong_id"]},
+ muacaodiem:{x:860,y:20,c:"#0e9fb3",bg:"#dff5f8",cols:[["id","int","PK"],["tu_ngay","date"],["den_ngay","date"],["he_so_gia","decimal(4,2)"],["phong_id","int","FK"]],idx:["phong_id,tu_ngay,den_ngay"]},
+ khach:{x:20,y:300,c:"#6366f1",bg:"#e6e7fd",cols:[["id","int","PK"],["ho_ten","varchar(100)"],["cccd","varchar(20)","UQ","N"],["sdt","varchar(20)","UQ","N"],["auth_id","int","UQ","N"],["username","varchar(50)","UQ","N"],["password_hash","varchar(255)","N"],["role","enum('ADMIN','CUSTOMER')"],["is_active","tinyint(1)"],["created_at","datetime"]],idx:[]},
+ booking:{x:440,y:300,c:"#3b82f6",bg:"#e0edff",cols:[["id","int","PK"],["ngay_dat","datetime"],["phong_id","int","FK"],["khach_id","int","FK"],["ngay_nhan","date"],["ngay_tra","date"],["ngay_thuc_tra","datetime","N"],["trang_thai","varchar(30)"],["tien_phong_du_kien","decimal(12,2)"],["tien_phu_phi_mua_cao_diem","decimal(12,2)"],["ap_dung_mua_cao_diem","tinyint(1)"],["chi_tiet_mua_cao_diem","json","N"]],idx:["phong_id,ngay_nhan,ngay_tra","khach_id"]},
+ dichvu:{x:860,y:300,c:"#14b8a6",bg:"#dcf6f2",cols:[["id","int","PK"],["ten","varchar(100)"],["don_gia","decimal(12,2)"],["so_luong","int"],["loai_dichvu","enum('MAC_DINH','TUY_CHON')"],["nhom_dich_vu","varchar(50)"],["don_vi_tinh","varchar(40)"],["dang_hoat_dong","tinyint(1)"],["phong_id","int","FK","N"],["booking_id","int","FK","N"]],idx:["phong_id","booking_id"]},
+ pay:{x:440,y:760,c:"#84cc16",bg:"#eef8d6",cols:[["id","int","PK"],["booking_id","int","FK"],["khach_id","int","FK"],["ngay_thanh_toan","datetime"],["so_tien","decimal(12,2)"],["method","varchar(30)"],["status","varchar(30)"],["ngay_hoan_tien","datetime","N"],["ly_do_hoan_tien","varchar(500)","N"],["active_booking_id","int","GEN","N"],["tien_phong_ap_dung","decimal(12,2)"],["tien_phu_phi_mua_cao_diem","decimal(12,2)"],["ap_dung_mua_cao_diem","tinyint(1)"],["chi_tiet_mua_cao_diem","json","N"],["payment_code","varchar(32)","UQ","N"],["qr_created_at","datetime","N"],["received_amount","decimal(12,2)","N"],["received_account_number","varchar(64)","N"],["received_at","datetime","N"]],idx:["booking_id","khach_id","ngay_thanh_toan","ngay_hoan_tien"]},
+ hoadon:{x:860,y:760,c:"#22c55e",bg:"#dcf7e5",cols:[["id","int","PK"],["pay_id","int","FK","UQ"],["tien_phong","decimal(12,2)"],["tien_phu_phi_mua_cao_diem","decimal(12,2)"],["tien_dich_vu","decimal(12,2)"],["tong_tien","decimal(12,2)"],["ngay_lap","datetime"]],idx:[]}
+};
+/* [cha, con, cột FK ở bảng con, 1-1?] */
+const R=[["loaiphong","phong","loai_phong_id"],["phong","muacaodiem","phong_id"],["phong","booking","phong_id"],["khach","booking","khach_id"],
+ ["phong","dichvu","phong_id"],["booking","dichvu","booking_id"],["booking","pay","booking_id"],["khach","pay","khach_id"],["pay","hoadon","pay_id",1]];
+const W=350,HH=34,RH=22,NS="http://www.w3.org/2000/svg";
+const canvas=document.getElementById("canvas"),keysOnly=document.getElementById("keysOnly");
+let selected=null;
+const vis=t=>T[t].cols.filter(r=>!keysOnly.checked||r.some(f=>["PK","FK","UQ"].includes(f)));
+const anchor=(t,col)=>({x:T[t].x,y:T[t].y+HH+vis(t).findIndex(r=>r[0]===col)*RH+RH/2});
+const el=(n,a,p)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;};
+const ln=(g,x1,y1,x2,y2)=>el("line",{x1,y1,x2,y2,stroke:"var(--edge)","stroke-width":1.6},g);
+const many=(g,x,y,d)=>[-6,0,6].forEach(o=>ln(g,x+d*12,y,x,y+o));
+const one=(g,x,y,d)=>ln(g,x+d*10,y-6,x+d*10,y+6);
+function ortho(ax,ay,bx,by,mx){ // đường gấp khúc bo góc
+  const r=8,sx=Math.sign(mx-ax)||1,ex=Math.sign(bx-mx)||1,sy=Math.sign(by-ay)||1;
+  if(Math.abs(by-ay)<2)return `M${ax},${ay} H${bx}`;
+  return `M${ax},${ay} H${mx-sx*r} Q${mx},${ay} ${mx},${ay+sy*r} V${by-sy*r} Q${mx},${by} ${mx+ex*r},${by} H${bx}`;
+}
+function render(){
+  canvas.innerHTML="";let maxX=0,maxY=0;
+  const svg=el("svg",{});canvas.appendChild(svg);
+  for(const t in T){
+    const rows=vis(t),d=document.createElement("div");
+    d.className="tbl";d.id="t_"+t;d.style.cssText=`left:${T[t].x}px;top:${T[t].y}px;--c:${T[t].c};--bg2:${T[t].bg}`;
+    let h=`<h3>${t}</h3>`+rows.map(r=>{
+      const f=r.slice(2),k=["PK","FK","UQ","GEN"].find(x=>f.includes(x)),nul=f.includes("N");
+      return `<div class="row"><span class="tag ${k||"none"}">${k||"--"}</span><b style="font-weight:${nul?400:600}" title="${nul?"cho phép NULL":"NOT NULL"}">${r[0]}</b><i>${r[1]}${nul?"?":""}</i></div>`;}).join("");
+    if(T[t].idx.length)h+=`<div class="idx"><div>Indexes</div>${T[t].idx.map(i=>`<div>${i}</div>`).join("")}</div>`;
+    d.innerHTML=h;d.onclick=()=>{selected=selected===t?null:t;hl();};canvas.appendChild(d);
+    document.body.appendChild(d);canvas.appendChild(d); // đo chiều cao thật
+    T[t].h=d.offsetHeight;maxX=Math.max(maxX,T[t].x+W);maxY=Math.max(maxY,T[t].y+T[t].h);
+  }
+  canvas.style.width=(maxX+30)+"px";canvas.style.height=(maxY+30)+"px";
+  svg.setAttribute("width",maxX+30);svg.setAttribute("height",maxY+30);
+  R.forEach(([p,c,col,o2o],i)=>{
+    const a=anchor(p,"id"),b=anchor(c,col),g=el("g",{"data-p":p,"data-c":c},svg);
+    let ax,bx,da,db,mx;
+    if(T[p].x===T[c].x){ax=a.x;bx=b.x;da=db=-1;mx=T[p].x-22-(i%3)*7;}
+    else if(T[c].x>T[p].x){ax=a.x+W;bx=b.x;da=1;db=-1;mx=(ax+bx)/2;}
+    else{ax=a.x;bx=b.x+W;da=-1;db=1;mx=(ax+bx)/2;}
+    el("path",{d:ortho(ax,a.y,bx,b.y,mx),class:"rel"},g);
+    one(g,ax,a.y,da);o2o?one(g,bx,b.y,db):many(g,bx,b.y,db);
+  });
+  hl();
+}
+const related=t=>t===selected||R.some(([p,c])=>(p===selected&&c===t)||(c===selected&&p===t));
+function hl(){
+  document.querySelectorAll(".tbl").forEach(n=>n.classList.toggle("dim",!!selected&&!related(n.id.slice(2))));
+  document.querySelectorAll("svg g").forEach(g=>g.classList.toggle("dim",!!selected&&g.dataset.p!==selected&&g.dataset.c!==selected));
+}
+keysOnly.onchange=render;render();
+</script>
+</body>
+</html>

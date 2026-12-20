@@ -6,7 +6,7 @@
 
 ## 1. Kết luận điều hành
 
-Bản code đã được gia cố và kiểm thử hồi quy cho các luồng nghiệp vụ mới: Booking, dịch vụ–hóa đơn, thanh toán–hoàn tiền, doanh thu theo ngày phát sinh, webhook SePay và phân quyền dữ liệu Customer. Bộ kiểm thử trong môi trường hiện tại đạt **37/37 PASS**. Backend Python biên dịch thành công; `frontend/app.js` qua kiểm tra cú pháp Node.js. SQLite được xác nhận có đúng 8 bảng vật lý và không phát hiện lỗi khóa ngoại trên file dữ liệu hiện hữu.
+Bản code đã được gia cố và kiểm thử hồi quy cho các luồng nghiệp vụ mới: Booking, dịch vụ–hóa đơn, thanh toán–hoàn tiền, doanh thu theo ngày phát sinh, xác nhận thanh toán chuyển khoản thủ công và phân quyền dữ liệu Customer. Bộ kiểm thử trong môi trường hiện tại đạt **45/45 PASS**. Backend Python biên dịch thành công; `frontend/app.js` qua kiểm tra cú pháp Node.js. SQLite được xác nhận có đúng 8 bảng vật lý và không phát hiện lỗi khóa ngoại trên file dữ liệu hiện hữu.
 
 Tuy nhiên, **chưa thể nghiệm thu hoàn tất Giai đoạn 1–2** vì còn ngoại lệ trong sổ dữ liệu lịch sử và chưa có MySQL Server để chạy thử script triển khai thật. Theo tiêu chí của chủ dự án, chưa chuyển sang nâng cấp GUI.
 
@@ -16,7 +16,7 @@ Tuy nhiên, **chưa thể nghiệm thu hoàn tất Giai đoạn 1–2** vì còn
 - Hoàn tiền là chuyển trạng thái của giao dịch gốc sang `HOAN_TIEN`; ghi nhận ngày hoàn riêng, lý do tùy chọn và chặn hoàn lần hai / sửa dữ liệu hoàn tiền sau khi đã ghi.
 - Báo cáo doanh thu tách sự kiện thu tiền theo `ngay_thanh_toan` khỏi sự kiện chi hoàn theo `ngay_hoan_tien`. Giao dịch hoàn cũ chưa rõ ngày được thống kê riêng, không trừ vào một kỳ tùy ý.
 - Chặn nhiều giao dịch thanh toán đang hoạt động cho cùng một Booking; vẫn cho phép giao dịch thất bại/đã hoàn được lưu như lịch sử và hỗ trợ một lần thu lại hợp lệ.
-- SePay webhook có cơ chế phục hồi sự kiện dở dang. Cơ sở dữ liệu là nguồn sự thật tài chính; nếu DB đã ghi giao dịch nhưng file audit JSON chưa kịp cập nhật, webhook gửi lại không tạo khoản thu thứ hai.
+- VietQR chỉ tạo mã chuyển khoản; Admin đối chiếu giao dịch thực tế trên ngân hàng rồi cập nhật Pay sang THANH_CONG. Không có callback hoặc xác nhận tự động.
 - Admin được trả phòng sớm khi Booking ở trạng thái `DANG_O`; `ngay_tra` dự kiến được giữ nguyên và `ngay_thuc_tra` ghi thời điểm thực tế. Trigger SQLite / MySQL không còn chặn hoàn thành chỉ vì ngày trả dự kiến còn ở tương lai; kiểm thử xác nhận phòng được giải phóng sau check-out.
 - Bộ seed cho bản cài mới được chỉnh các Booking mẫu còn ở tương lai về trạng thái chưa hoàn thành. Booking mẫu #23 được tính lại: tiền phòng 3.000.000đ + phụ phí cao điểm 1.050.000đ + dịch vụ 105.000đ = **4.155.000đ**, đồng bộ Booking / Pay / hóa đơn.
 - Script MySQL được chỉnh theo cùng quy tắc hoàn tiền, ngày dòng tiền, khóa giao dịch đang hoạt động và cho phép Admin trả phòng sớm có lưu `ngay_thuc_tra`. Yêu cầu phiên bản ghi trong script: **MySQL 8.0.16+**.
@@ -41,8 +41,8 @@ Các ca nghiệm thu được bao phủ trong `tests/test_stage1_stage2_acceptan
 4. Không tạo giao dịch thanh toán hoạt động thứ hai; một giao dịch thành công chỉ hoàn một lần; lịch sử cho phép giao dịch thanh toán lại hợp lệ sau khi giao dịch trước đã hoàn.
 5. Doanh thu thu vào theo ngày giao dịch gốc; hoàn tiền theo ngày hoàn thực tế; khoản hoàn chưa rõ ngày được hiển thị riêng.
 6. API Customer không đọc được Booking / Pay thuộc khách khác; API Booking ghi cùng database với nghiệp vụ lõi.
-7. Webhook SePay được thử qua API HTTP với sự cố sau khi DB commit nhưng trước khi JSON audit cập nhật; retry không tạo Pay thứ hai.
-8. Migration từ cấu trúc 12 bảng sang 8 bảng qua fixture; giữ số dòng và dữ liệu, tạo backup, gộp thông tin xác thực / QR / metadata SePay theo thiết kế.
+7. Luồng chuyển khoản QR được xác nhận thủ công: chỉ cho phép Admin chuyển Pay từ CHO_THANH_TOAN sang THANH_CONG khi hóa đơn tồn tại và số tiền khớp.
+8. Migration từ cấu trúc 12 bảng sang 8 bảng qua fixture; giữ số dòng và dữ liệu, tạo backup, gộp thông tin xác thực / QR / metadata đối soát thủ công theo thiết kế.
 9. Migration cộng cột trên cấu trúc 8 bảng cũ chạy hai lần không tạo bảng mới, không mất dòng và không làm hỏng FK.
 10. Dữ liệu seed mới được kiểm tra số tiền và trạng thái Booking tương ứng.
 11. Hợp đồng MySQL được kiểm tra tĩnh: đúng 8 lệnh tạo bảng, có khóa chặn booking chồng lịch, trường hoàn tiền, procedure hoàn tiền và yêu cầu phiên bản đích.
@@ -95,7 +95,7 @@ Các ngoại lệ này có thể làm sai lệch doanh thu lịch sử theo ngh�
 |---|---|---|
 | Booking tạo / sửa / hủy / chống trùng | PASS ở luồng mới | Test nghiệp vụ và đồng thời đạt. Bốn Booking lịch sử có ngày trả dự kiến tương lai nhưng chưa lưu thời điểm trả thực tế vẫn cần xác minh chứng từ. |
 | Dịch vụ tính vào hóa đơn | PASS ở luồng mới | Test số lượng × đơn giá; Booking #23 dữ liệu lịch sử vẫn chờ xác minh. |
-| Thanh toán / hoàn tiền không trùng | PASS ở luồng mới | Trigger, unique active payment, refund idempotency, SePay retry. Pay #11 lịch sử cần chứng từ. |
+| Thanh toán / hoàn tiền không trùng | PASS ở luồng mới | Trigger, unique active payment, refund idempotency, đối soát thủ công retry. Pay #11 lịch sử cần chứng từ. |
 | Doanh thu khớp giao dịch | PARTIAL / BLOCKED | Quy tắc ngày thu/ngày hoàn đã sửa và test đạt; giao dịch hoàn #11 chưa rõ ngày, Booking #23 undercharged cần đối soát. |
 | Customer không đọc dữ liệu khách khác | PASS theo API tests | Test truy cập chéo Booking/Pay trả 404; chưa thay đổi giao diện. |
 | Nâng cấp DB cũ không mất dữ liệu | PASS trong migration rehearsal | Kiểm tra fixture 12 bảng và bản sao file DB hiện tại; migration cột có backup `.pre_finance_upgrade_<timestamp>.bak`; dữ liệu gốc không bị sửa. |

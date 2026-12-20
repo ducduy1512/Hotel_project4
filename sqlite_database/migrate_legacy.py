@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 CORE_TABLES = {"loaiphong", "phong", "khach", "muacaodiem", "booking", "dichvu", "pay", "hoadon"}
-LEGACY_ONLY_TABLES = {"users", "payment_qr", "sepay_webhook_events", "phong_muacaodiem"}
+LEGACY_ONLY_TABLES = {"users", "payment_qr", "phong_muacaodiem"}
 
 
 def _rows(conn: sqlite3.Connection, table: str) -> list[dict[str, Any]]:
@@ -171,8 +171,6 @@ def migrate_legacy_database(db_path: str | Path, schema_path: str | Path,
                 ),
                 "payment_code": qr.get("payment_code") if qr else None,
                 "qr_created_at": qr.get("created_at") if qr else None,
-                "sepay_transaction_id": qr.get("sepay_transaction_id") if qr else None,
-                "sepay_reference_code": qr.get("sepay_reference_code") if qr else None,
                 "received_amount": qr.get("received_amount") if qr else None,
                 "received_account_number": qr.get("received_account_number") if qr else None,
                 "received_at": qr.get("received_at") if qr else None,
@@ -180,22 +178,10 @@ def migrate_legacy_database(db_path: str | Path, schema_path: str | Path,
         _insert_many(new, "pay", ["id", "booking_id", "khach_id", "ngay_thanh_toan", "so_tien", "method",
                                      "status", "tien_phong_ap_dung", "tien_phu_phi_mua_cao_diem",
                                      "ap_dung_mua_cao_diem", "chi_tiet_mua_cao_diem", "payment_code",
-                                     "qr_created_at", "sepay_transaction_id", "sepay_reference_code",
+                                     "qr_created_at",
                                      "received_amount", "received_account_number", "received_at"], pay_rows)
         _insert_many(new, "hoadon", ["id", "pay_id", "tien_phong", "tien_phu_phi_mua_cao_diem",
                                           "tien_dich_vu", "tong_tien", "ngay_lap"], old["hoadon"])
-
-        events = []
-        for row in old["sepay_webhook_events"]:
-            events.append({
-                "id": row.get("id"), "transaction_id": row.get("transaction_id"),
-                "gateway": row.get("gateway"), "account_number": row.get("account_number"),
-                "payment_code": row.get("payment_code"), "transfer_type": row.get("transfer_type"),
-                "transfer_amount": row.get("transfer_amount"), "reference_code": row.get("reference_code"),
-                "transaction_date": row.get("transaction_date"), "pay_id": row.get("pay_id"),
-                "processing_result": row.get("processing_result"), "raw_payload": row.get("raw_payload"),
-                "received_at": row.get("received_at"), "processed_at": row.get("processed_at"),
-            })
 
         new.executescript(Path(views_path).read_text(encoding="utf-8"))
         new.executescript(Path(triggers_path).read_text(encoding="utf-8"))
@@ -207,9 +193,6 @@ def migrate_legacy_database(db_path: str | Path, schema_path: str | Path,
         new.close()
         os.replace(temp_path, db_path)
 
-        events_path = db_path.parent / "sepay_webhook_events.json"
-        if not events_path.exists():
-            events_path.write_text(json.dumps(events, ensure_ascii=False, indent=2), encoding="utf-8")
         return True
     except Exception:
         try:
