@@ -59,4 +59,4 @@ def test_existing_admin_revenue_booking_search_is_preserved():
 
 
 def test_frontend_asset_version_was_bumped_for_browser_cache_refresh():
-    assert "admin-customer-dashboard-upgrade-20261217-01" in HTML
+    assert "booking-actions-20261223-02" in HTML

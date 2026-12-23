@@ -314,7 +314,8 @@ def update_payment(payment_id: int, data: PaymentUpdate, db=Depends(get_db)):
         cursor.execute(
             """
             SELECT id, booking_id, khach_id, ngay_thanh_toan,
-                   so_tien, method, status
+                   so_tien, method, status, payment_code, qr_created_at,
+                   received_amount, received_account_number, received_at
             FROM pay
             WHERE id = %s
             FOR UPDATE
@@ -335,10 +336,29 @@ def update_payment(payment_id: int, data: PaymentUpdate, db=Depends(get_db)):
         if "so_tien" in update_data and update_data["so_tien"] is not None:
             if money(update_data["so_tien"]) != money(existing["so_tien"]):
                 raise HTTPException(status_code=409, detail="Không được sửa số tiền của giao dịch đã tạo.")
+        new_method = existing["method"]
         if "method" in update_data and update_data["method"] is not None:
-            validate_payment_method(update_data["method"])
-            if update_data["method"] != existing["method"]:
-                raise HTTPException(status_code=409, detail="Không được sửa phương thức của giao dịch đã tạo.")
+            requested_method = update_data["method"]
+            if requested_method != existing["method"]:
+                validate_payment_method(requested_method)
+                can_choose_once = (
+                    existing["method"] == "CHUA_CHON"
+                    and existing["status"] == "CHO_THANH_TOAN"
+                    and not existing.get("payment_code")
+                    and not existing.get("qr_created_at")
+                    and existing.get("received_amount") is None
+                    and not existing.get("received_account_number")
+                    and not existing.get("received_at")
+                )
+                if not can_choose_once:
+                    raise HTTPException(status_code=409, detail="Không được thay đổi phương thức của giao dịch đã chọn hoặc đã phát sinh thanh toán.")
+                # Must be a separate update while status remains pending: DB triggers
+                # intentionally prohibit changing method and confirming in one UPDATE.
+                cursor.execute(
+                    "UPDATE pay SET method=%s WHERE id=%s AND method='CHUA_CHON' AND status='CHO_THANH_TOAN'",
+                    (requested_method, payment_id),
+                )
+                new_method = requested_method
 
         new_status = update_data.get("status")
         if not new_status:
@@ -375,6 +395,12 @@ def update_payment(payment_id: int, data: PaymentUpdate, db=Depends(get_db)):
                 detail="Chỉ được hoàn tiền cho giao dịch đang ở trạng thái THANH_CONG.",
             )
 
+        if new_status == "THANH_CONG" and new_method == "CHUA_CHON":
+            raise HTTPException(
+                status_code=409,
+                detail="Chọn phương thức thanh toán trước khi xác nhận đã thu tiền.",
+            )
+
         if new_status == "THANH_CONG" and old_status != "THANH_CONG":
             cursor.execute(
                 "SELECT id, tong_tien FROM hoadon WHERE pay_id = %s",
@@ -407,6 +433,13 @@ def update_payment(payment_id: int, data: PaymentUpdate, db=Depends(get_db)):
                     "UPDATE pay SET status = %s WHERE id = %s",
                     (new_status, payment_id),
                 )
+                if new_status == "THANH_CONG" and new_method == "CHUYEN_KHOAN":
+                    # Admin's explicit success confirmation is the manual bank
+                    # reconciliation event. Record receipt amount/time, never auto-pay.
+                    cursor.execute(
+                        "UPDATE pay SET received_amount=so_tien, received_at=COALESCE(received_at,CURRENT_TIMESTAMP) WHERE id=%s AND method='CHUYEN_KHOAN'",
+                        (payment_id,),
+                    )
 
         db.commit()
         updated = get_payment_by_id(cursor, payment_id)

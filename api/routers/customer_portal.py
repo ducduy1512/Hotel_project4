@@ -104,7 +104,10 @@ def _room_price_preview(cursor, room_id: int, ngay_nhan: date, ngay_tra: date):
     peak_rates = sorted({
         int((Decimal(str(item["he_so_gia"])) * Decimal("100")).quantize(Decimal("1")))
         for item in nightly
-        if item.get("mua_cao_diem_id") is not None and Decimal(str(item["he_so_gia"])) > 0
+        if (
+            Decimal(str(item.get("phi_mua_cao_diem") or 0)) > 0
+            or item.get("mua_cao_diem_id") is not None
+        ) and Decimal(str(item["he_so_gia"])) > 0
     })
     return {
         "phong_id": room_id,
@@ -752,7 +755,22 @@ def request_booking_payment(
         existing = cursor.fetchone()
         if existing:
             if existing.get("hoa_don_id"):
-                if existing.get("method") != data.method:
+                # A front-desk checkout may pre-create the pending Pay + invoice
+                # with CHUA_CHON. The customer can choose the real method once.
+                if existing.get("method") == "CHUA_CHON" and existing.get("status") == "CHO_THANH_TOAN":
+                    cursor.execute(
+                        "UPDATE pay SET method=%s WHERE id=%s AND method='CHUA_CHON' AND status='CHO_THANH_TOAN'",
+                        (data.method, existing["pay_id"]),
+                    )
+                    cursor.execute(
+                        "SELECT method, status FROM pay WHERE id=%s",
+                        (existing["pay_id"],),
+                    )
+                    selected = cursor.fetchone()
+                    if not selected or selected["method"] != data.method:
+                        raise HTTPException(status_code=409, detail="Không thể chọn phương thức cho giao dịch hiện tại.")
+                    existing["method"] = selected["method"]
+                elif existing.get("method") != data.method:
                     raise HTTPException(
                         status_code=409,
                         detail=(
@@ -762,7 +780,7 @@ def request_booking_payment(
                     )
                 return {
                     "success": True,
-                    "message": "Booking đã có hóa đơn cho giao dịch hiện tại.",
+                    "message": "Đã sử dụng hóa đơn hiện tại cho phương thức thanh toán đã chọn.",
                     "invoice": existing,
                     "qr_available": data.method == "CHUYEN_KHOAN",
                 }

@@ -23,10 +23,11 @@ def get_customers(db=Depends(get_db)):
 
     try:
         cursor.execute("""
-            SELECT id, ho_ten, cccd, sdt
+            SELECT id, ho_ten, cccd, sdt,
+                   CASE WHEN username IS NOT NULL AND trim(username) <> '' THEN 1 ELSE 0 END AS co_tai_khoan
             FROM khach
-            WHERE role <> 'ADMIN'
-            ORDER BY id
+            WHERE role = 'CUSTOMER'
+            ORDER BY ho_ten, id
         """)
 
         return cursor.fetchall()

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from api.database import get_db
 from database import DB_CONFIG, Error, initialize_database
+from data_layer.schema_inspector import check_live_sqlite
 from api.routers.auth import require_admin, require_customer
 from api.routers import (
     auth,
@@ -34,6 +35,7 @@ from api.routers import (
 )
 
 DATABASE_NAME = Path(DB_CONFIG["database"]).name
+FRONTEND_BUILD = "booking-actions-20261223-02"
 initialize_database()
 REQUIRED_ERD_TABLES = {
     "loaiphong", "phong", "khach", "booking",
@@ -45,6 +47,16 @@ app = FastAPI(
     description="REST API for the Hotel Management ERD database",
     version="2.0.0",
 )
+
+@app.middleware("http")
+async def prevent_stale_frontend_assets(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
 
 # Authentication endpoints remain public where appropriate (register/login).
 app.include_router(auth.router)
@@ -98,6 +110,7 @@ def api_info():
         "database": DATABASE_NAME,
         "docs": "/docs",
         "frontend": "/",
+        "frontend_build": FRONTEND_BUILD,
     }
 
 
@@ -126,8 +139,18 @@ def database_health_check(db=Depends(get_db)):
         violations = cursor.fetchall()
         if violations:
             raise HTTPException(status_code=503, detail={"message": "Có lỗi khóa ngoại", "violations": violations[:10]})
+        contract_report = check_live_sqlite(DB_CONFIG["database"])
+        if not contract_report.ok:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "message": "Database không khớp hợp đồng dữ liệu của project",
+                    "data_contract": contract_report.to_dict(),
+                },
+            )
         return {
             "status": "OK", "engine": "SQLite", "database": DATABASE_NAME,
+            "data_contract": contract_report.to_dict(),
             "database_file": str(DB_CONFIG["database"]),
             "tables": len(required), "views": len(views), "triggers": len(triggers),
             "stored_procedures": "Đã chuyển nghiệp vụ cần thiết sang Python service layer",

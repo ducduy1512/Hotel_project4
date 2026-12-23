@@ -71,3 +71,18 @@ def test_supported_peak_surcharge_rates_are_valid():
             pass
         else:
             raise AssertionError(f"Rate {rejected} should be rejected")
+
+
+def test_historical_snapshot_without_live_season_id_still_displays_surcharge():
+    summary = peak_season_summary(True, [{
+        "ngay": "2026-12-21",
+        "mua_cao_diem_id": None,
+        "mua_cao_diem_id_lich_su": 4,
+        "he_so_gia": 0.2,
+        "gia_co_ban": 1_000_000,
+        "tien_dem": 1_000_000,
+        "phi_mua_cao_diem": 200_000,
+    }])
+    assert summary["tien_mua_cao_diem"] == "200000.00"
+    assert summary["he_so_mua_cao_diem"] == ["0.2"]
+    assert summary["mua_cao_diem_snapshot_status"] == "OK"

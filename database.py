@@ -47,6 +47,12 @@ def _runtime_columns_missing(conn: sqlite3.Connection) -> bool:
         pay_columns = {row[1] for row in conn.execute("PRAGMA table_info(pay)")}
         if not {"ngay_hoan_tien", "ly_do_hoan_tien"}.issubset(pay_columns):
             return True
+        pay_sql_row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='pay'").fetchone()
+        pay_sql = (pay_sql_row[0] or "") if pay_sql_row else ""
+        # Only the full application Pay schema supports the method-choice migration.
+        # Very old/incomplete shells are left for the legacy-schema migrator.
+        if {"id", "booking_id", "khach_id", "ngay_thanh_toan", "so_tien", "method", "status"}.issubset(pay_columns) and "CHUA_CHON" not in pay_sql:
+            return True
     return False
 
 
@@ -79,6 +85,86 @@ def _backup_before_runtime_upgrade(path: Path) -> Path:
     return backup_path
 
 
+def _migrate_pay_method_choice(conn: sqlite3.Connection) -> None:
+    """Widen PAY.method CHECK without losing Pay/Invoice history or foreign keys."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='pay'").fetchone()
+    table_sql = (row[0] or "") if row else ""
+    if "CHUA_CHON" in table_sql:
+        return
+
+    existing = {r[1] for r in conn.execute("PRAGMA table_info(pay)")}
+    required = {"id", "booking_id", "khach_id", "ngay_thanh_toan", "so_tien", "method", "status"}
+    # Some legacy placeholder databases have only a skeletal PAY table. They are
+    # not yet a usable application schema, so do not rebuild or destroy them here.
+    if not required.issubset(existing):
+        return
+
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys=OFF")
+    for trigger_name, in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='pay'").fetchall():
+        safe_name = trigger_name.replace('"', '""')
+        conn.execute(f'DROP TRIGGER IF EXISTS "{safe_name}"')
+
+    # SQLite blocks DROP TABLE when a compatibility/reporting view still refers
+    # to PAY. Drop views first; initialize_database recreates the authoritative
+    # view definitions immediately after this migration completes.
+    for view_name, in conn.execute("SELECT name FROM sqlite_master WHERE type='view'").fetchall():
+        safe_view_name = view_name.replace('"', '""')
+        conn.execute(f'DROP VIEW IF EXISTS "{safe_view_name}"')
+
+    conn.execute("""
+        CREATE TABLE pay__new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            booking_id INTEGER NOT NULL,
+            khach_id INTEGER NOT NULL,
+            ngay_thanh_toan TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            so_tien NUMERIC NOT NULL CHECK (so_tien >= 0),
+            method TEXT NOT NULL CHECK (method IN ('TIEN_MAT','CHUYEN_KHOAN','THE','CHUA_CHON')),
+            status TEXT NOT NULL DEFAULT 'CHO_THANH_TOAN'
+                CHECK (status IN ('CHO_THANH_TOAN','THANH_CONG','THAT_BAI','HOAN_TIEN')) ,
+            ngay_hoan_tien TEXT DEFAULT NULL,
+            ly_do_hoan_tien TEXT DEFAULT NULL CHECK (ly_do_hoan_tien IS NULL OR length(ly_do_hoan_tien) <= 500),
+            tien_phong_ap_dung NUMERIC NOT NULL DEFAULT 0.00,
+            tien_phu_phi_mua_cao_diem NUMERIC NOT NULL DEFAULT 0.00,
+            ap_dung_mua_cao_diem INTEGER NOT NULL DEFAULT 0,
+            chi_tiet_mua_cao_diem TEXT DEFAULT NULL,
+            payment_code TEXT UNIQUE,
+            qr_created_at TEXT,
+            received_amount NUMERIC,
+            received_account_number TEXT,
+            received_at TEXT,
+            FOREIGN KEY (booking_id) REFERENCES booking(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+            FOREIGN KEY (khach_id) REFERENCES khach(id) ON DELETE RESTRICT ON UPDATE CASCADE
+        )
+    """)
+    target_columns = [
+        "id", "booking_id", "khach_id", "ngay_thanh_toan", "so_tien", "method", "status",
+        "ngay_hoan_tien", "ly_do_hoan_tien", "tien_phong_ap_dung",
+        "tien_phu_phi_mua_cao_diem", "ap_dung_mua_cao_diem", "chi_tiet_mua_cao_diem",
+        "payment_code", "qr_created_at", "received_amount", "received_account_number", "received_at",
+    ]
+    defaults = {
+        "ngay_hoan_tien": "NULL", "ly_do_hoan_tien": "NULL",
+        "tien_phong_ap_dung": "0", "tien_phu_phi_mua_cao_diem": "0",
+        "ap_dung_mua_cao_diem": "0", "chi_tiet_mua_cao_diem": "NULL",
+        "payment_code": "NULL", "qr_created_at": "NULL",
+        "received_amount": "NULL", "received_account_number": "NULL", "received_at": "NULL",
+    }
+    source_expressions = [f'"{name}"' if name in existing else defaults[name]
+                          for name in target_columns]
+    conn.execute(
+        f"INSERT INTO pay__new ({','.join(chr(34)+n+chr(34) for n in target_columns)}) "
+        f"SELECT {','.join(source_expressions)} FROM pay"
+    )
+    conn.execute("DROP TABLE pay")
+    conn.execute("ALTER TABLE pay__new RENAME TO pay")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.commit()
+    violations = conn.execute("PRAGMA foreign_key_check").fetchall()
+    if violations:
+        raise RuntimeError(f"Nâng cấp PAY tạo ra lỗi khóa ngoại: {violations[:5]}")
+
+
 def _ensure_runtime_columns(conn: sqlite3.Connection) -> None:
     """Apply additive, idempotent, data-preserving upgrades to existing databases."""
     booking_columns = {row[1] for row in conn.execute("PRAGMA table_info(booking)")}
@@ -99,8 +185,13 @@ def _ensure_runtime_columns(conn: sqlite3.Connection) -> None:
         if "ly_do_hoan_tien" not in pay_columns:
             conn.execute("ALTER TABLE pay ADD COLUMN ly_do_hoan_tien TEXT")
 
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_pay_payment_date ON pay(ngay_thanh_toan)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_pay_refund_date ON pay(ngay_hoan_tien)")
+        _migrate_pay_method_choice(conn)
+        pay_columns = {row[1] for row in conn.execute("PRAGMA table_info(pay)")}
+        if {"id", "booking_id", "khach_id", "ngay_thanh_toan", "status"}.issubset(pay_columns):
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_pay_booking ON pay(booking_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_pay_customer ON pay(khach_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_pay_payment_date ON pay(ngay_thanh_toan)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_pay_refund_date ON pay(ngay_hoan_tien)")
 
         # Apply the anti-duplicate-payment constraint only when the legacy table
         # has the columns required by the actual application model. Some older
@@ -202,14 +293,31 @@ def initialize_database() -> None:
                 needs_column_upgrade = _runtime_columns_missing(probe)
             finally:
                 probe.close()
+            backup_created = False
             if needs_column_upgrade:
                 _backup_before_runtime_upgrade(DB_PATH)
+                backup_created = True
 
             upgrade_conn = sqlite3.connect(DB_PATH, timeout=30)
             try:
                 _ensure_runtime_columns(upgrade_conn)
                 _refresh_reporting_views(upgrade_conn)
                 _refresh_runtime_triggers(upgrade_conn)
+
+                # One-time, additive normalization of old nightly peak snapshots.
+                # A backup is made before mutating an existing user's database.
+                from data_layer.peak_snapshot_migration import (
+                    apply_peak_snapshot_migration,
+                    build_peak_snapshot_migration_plan,
+                )
+                snapshot_plan = build_peak_snapshot_migration_plan(upgrade_conn)
+                if not snapshot_plan.is_empty:
+                    if not backup_created:
+                        _backup_before_runtime_upgrade(DB_PATH)
+                        backup_created = True
+                    apply_peak_snapshot_migration(
+                        upgrade_conn, snapshot_plan, SQLITE_DIR / "triggers.sql"
+                    )
                 upgrade_conn.commit()
             finally:
                 upgrade_conn.close()
@@ -228,6 +336,18 @@ def initialize_database() -> None:
             conn.execute("PRAGMA foreign_keys=ON")
             conn.executescript(_read_sql(SQLITE_DIR / "views.sql"))
             conn.executescript(_read_sql(SQLITE_DIR / "triggers.sql"))
+
+            # Fresh seed files are already normalized. This guard also protects
+            # initialization if a future dataset import reintroduces old snapshots.
+            from data_layer.peak_snapshot_migration import (
+                apply_peak_snapshot_migration,
+                build_peak_snapshot_migration_plan,
+            )
+            snapshot_plan = build_peak_snapshot_migration_plan(conn)
+            if not snapshot_plan.is_empty:
+                apply_peak_snapshot_migration(
+                    conn, snapshot_plan, SQLITE_DIR / "triggers.sql"
+                )
             conn.commit()
             violations = conn.execute("PRAGMA foreign_key_check").fetchall()
             if violations:
@@ -557,7 +677,7 @@ def _create_invoice_payment(conn, booking_id, method):
         _raise("Booking khong ton tai")
     if booking["trang_thai"] == "DA_HUY":
         _raise("Khong the lap hoa don cho booking da huy")
-    if method not in ("TIEN_MAT", "CHUYEN_KHOAN", "THE"):
+    if method not in ("TIEN_MAT", "CHUYEN_KHOAN", "THE", "CHUA_CHON"):
         _raise("Phuong thuc thanh toan khong hop le")
     existing = _one(conn, "SELECT id FROM pay WHERE booking_id=? AND status IN ('CHO_THANH_TOAN','THANH_CONG')", (booking_id,))
     if existing:
@@ -590,8 +710,9 @@ def _create_invoice_payment(conn, booking_id, method):
     pay_id = paycur.lastrowid
     invcur = conn.raw.execute("""INSERT INTO hoadon(pay_id,tien_phong,tien_phu_phi_mua_cao_diem,tien_dich_vu,tong_tien)
         VALUES(?,?,?,?,?)""",(pay_id,room_db,peak_db,service_db,total_db))
-    return pay_id, invcur.lastrowid, {"booking_id":booking_id,"khach_id":booking["khach_id"],"pay_id":pay_id,
-        "tien_phong":room_db,"tien_phu_phi_mua_cao_diem":peak_db,"tien_dich_vu":service_db,
+    invoice_id = invcur.lastrowid
+    return pay_id, invoice_id, {"booking_id":booking_id,"khach_id":booking["khach_id"],"pay_id":pay_id,
+        "hoadon_id":invoice_id,"tien_phong":room_db,"tien_phu_phi_mua_cao_diem":peak_db,"tien_dich_vu":service_db,
         "tong_tien":total_db,"phuong_thuc":method,"trang_thai_thanh_toan":"CHO_THANH_TOAN"}
 
 
@@ -637,9 +758,19 @@ def _call_procedure(conn, name, args, dictionary):
                     "UPDATE booking SET trang_thai=?, ngay_thuc_tra=datetime('now','localtime') WHERE id=?",
                     (target[1], bid),
                 )
+                active = _one(conn, "SELECT id FROM pay WHERE booking_id=? AND status IN ('CHO_THANH_TOAN','THANH_CONG') LIMIT 1", (bid,))
+                pay_id = invoice_id = None
+                created_new = not bool(active)
+                if created_new:
+                    pay_id, invoice_id, _ = _create_invoice_payment(conn, bid, "CHUA_CHON")
+                elif active:
+                    pay_id = active["id"]
+                    invoice = _one(conn, "SELECT id FROM hoadon WHERE pay_id=?", (pay_id,))
+                    invoice_id = invoice["id"] if invoice else None
+                result_sets=[_rows(conn,"SELECT id AS booking_id,trang_thai,ngay_thuc_tra,? AS pay_id,? AS hoadon_id,CASE WHEN ?=1 THEN 'CHO_THANH_TOAN' ELSE 'DA_CO_GIAO_DICH' END AS trang_thai_thanh_toan FROM booking WHERE id=?",(pay_id,invoice_id,1 if created_new else 0,bid))]
             else:
                 conn.raw.execute("UPDATE booking SET trang_thai=? WHERE id=?", (target[1], bid))
-            result_sets=[_rows(conn,"SELECT id AS booking_id,trang_thai,ngay_thuc_tra FROM booking WHERE id=?",(bid,))]
+                result_sets=[_rows(conn,"SELECT id AS booking_id,trang_thai,ngay_thuc_tra,NULL AS pay_id,NULL AS hoadon_id FROM booking WHERE id=?",(bid,))]
         elif name == "sp_cap_nhat_booking":
             bid, room_id, customer_id, start, end = args
             current = _one(conn, "SELECT * FROM booking WHERE id=?", (bid,))
@@ -665,7 +796,8 @@ def _call_procedure(conn, name, args, dictionary):
                 WHERE phong_id=? AND booking_id IS NULL AND loai_dichvu='MAC_DINH' AND dang_hoat_dong=1 AND don_gia=0""",(room_id,bid,room_id))
             result_sets=[_rows(conn,"SELECT id AS booking_id,phong_id,khach_id,ngay_nhan,ngay_tra,trang_thai,tien_phong_du_kien,tien_phu_phi_mua_cao_diem,ap_dung_mua_cao_diem,chi_tiet_mua_cao_diem FROM booking WHERE id=?",(bid,))]
         elif name == "sp_tinh_tien_va_tao_hoa_don":
-            result_sets=[[_create_invoice_payment(conn,int(args[0]),str(args[1]))[2]]]
+            _pay_id, _invoice_id, _result = _create_invoice_payment(conn,int(args[0]),str(args[1]))
+            result_sets=[[_result]]
         elif name == "sp_lich_su_booking":
             cid=int(args[0])
             if not _one(conn,"SELECT id FROM khach WHERE id=?",(cid,)): _raise("Khach hang khong ton tai")
@@ -737,9 +869,10 @@ def _call_procedure(conn, name, args, dictionary):
             conn.raw.execute("UPDATE pay SET status='HOAN_TIEN',ly_do_hoan_tien=? WHERE id=?",(reason,pid))
             result_sets=[_rows(conn,"SELECT id AS pay_id,booking_id,so_tien,method,status AS trang_thai_thanh_toan,ngay_hoan_tien,ly_do_hoan_tien FROM pay WHERE id=?",(pid,))]
         elif name == "sp_xac_nhan_thanh_toan":
-            pid=int(args[0]); p=_one(conn,"SELECT status FROM pay WHERE id=?",(pid,))
+            pid=int(args[0]); p=_one(conn,"SELECT status,method FROM pay WHERE id=?",(pid,))
             if not p: _raise("Giao dich thanh toan khong ton tai")
             if p["status"]!="CHO_THANH_TOAN": _raise("Chi xac nhan giao dich dang CHO_THANH_TOAN")
+            if p["method"]=="CHUA_CHON": _raise("Phai chon phuong thuc thanh toan truoc khi xac nhan")
             conn.raw.execute("UPDATE pay SET status='THANH_CONG' WHERE id=?",(pid,))
             result_sets=[_rows(conn,"""SELECT py.id AS pay_id,py.booking_id,py.so_tien,py.method,py.status AS trang_thai_thanh_toan,
                 b.trang_thai AS trang_thai_booking,hd.id AS hoadon_id,hd.tong_tien FROM pay py JOIN booking b ON b.id=py.booking_id
