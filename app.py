@@ -28,6 +28,7 @@ def main() -> None:
     print("PYTHON:", sys.executable)
     print("API:", PROJECT_DIR / "api" / "main.py")
     print("FRONTEND:", PROJECT_DIR / "frontend")
+    print("FRONTEND BUILD: booking-actions-20261223-02")
     print("=" * 60)
     print(f"Starting Hotel Server at http://{host}:{port}/")
 

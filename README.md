@@ -29,14 +29,24 @@ Trong lần chạy đầu tiên, ứng dụng tự tạo `data/hotel_management.
 - `sqlite_database/views.sql`: 10 view báo cáo.
 - `sqlite_database/triggers.sql`: 17 trigger nghiệp vụ và 4 trigger tương thích view (tổng 21 trigger SQLite).
 - `hotel_management_8_tables.sql`: bản MySQL 8.0 tương ứng, gồm 8 bảng vật lý, 15 trigger nghiệp vụ, 3 function và 18 stored procedure.
+- `erd_chen.html`: sơ đồ ERD Chen có thể mở trực tiếp bằng trình duyệt; gồm 8 thực thể, hai quan hệ ba ngôi `Dùng` và `Thanh toán`, cùng các bản số quan hệ khớp schema vật lý.
 
 Lưu ý dữ liệu lịch sử: với database nâng cấp từ bản cũ, `booking.ngay_dat` và `booking.ngay_thuc_tra` của các Booking cũ để NULL (không rõ thời điểm gốc, không suy đoán); Pay hoàn tiền cũ có thể thiếu `ngay_hoan_tien` / hóa đơn. Đây là thiết kế có chủ đích, được đối soát bằng `sqlite_database/finance_reconciliation_audit.sql`.
 
-Các dữ liệu hỗ trợ được gộp mà không tạo thêm bảng vật lý: thông tin đăng nhập lưu trong `khach`; thông tin VietQR lưu trong `pay`; không có webhook hay dịch vụ xác nhận thanh toán tự động. Admin xác nhận thủ công sau khi đối chiếu giao dịch ngân hàng. Quan hệ mùa cao điểm đã đổi từ bảng nối nhiều-nhiều thành `muacaodiem.phong_id` và `muacaodiem.he_so_gia`, tức mỗi phòng có bản ghi mùa cao điểm riêng. Ba tên cũ `users`, `payment_qr`, `phong_muacaodiem` vẫn có view tương thích trong SQLite; view không phải bảng vật lý.
+Các dữ liệu hỗ trợ được gộp mà không tạo thêm bảng vật lý: thông tin đăng nhập lưu trong `khach`; thông tin VietQR lưu trong `pay`; không có cơ chế tự động xác nhận tiền vào. Admin xác nhận thủ công sau khi đối chiếu giao dịch ngân hàng. Quan hệ mùa cao điểm đã đổi từ bảng nối nhiều-nhiều thành `muacaodiem.phong_id` và `muacaodiem.he_so_gia`, tức mỗi phòng có bản ghi mùa cao điểm riêng. Ba tên cũ `users`, `payment_qr`, `phong_muacaodiem` vẫn có view tương thích trong SQLite; view không phải bảng vật lý.
 
-Database chỉ được khởi tạo và nạp dữ liệu mẫu khi file chưa tồn tại. Các file chạy thực tế trong `data/` (`*.db`, `*.bak`, `.auth_secret`) là dữ liệu cục bộ, không nằm trong bản đóng gói và không được commit; chạy `python app.py` sẽ tự tạo lại từ `sqlite_database/`. Khi phát hiện database cũ có các bảng hỗ trợ trước đây, ứng dụng tự chạy migration sang 8 bảng, tạo bản sao `.pre_8_tables.bak` trước khi thay đổi và giữ lại dữ liệu nghiệp vụ. Những lần chạy sau sử dụng database cục bộ hiện có, không xóa hoặc nạp đè dữ liệu.
+Database chỉ được khởi tạo và nạp dữ liệu mẫu khi file chưa tồn tại. Các file chạy thực tế trong `data/` (`*.db`, `*.bak`, `.auth_secret`) là dữ liệu cục bộ, không nằm trong bản đóng gói và không được commit; chạy `python app.py` sẽ tự tạo lại từ `sqlite_database/`. Khi phát hiện database cũ có các bảng hỗ trợ trước đây, ứng dụng tự chạy migration sang 8 bảng, tạo bản sao `.pre_8_tables.bak` trước khi thay đổi và giữ lại dữ liệu nghiệp vụ. Khi database hiện có chứa snapshot mùa cao điểm theo định dạng cũ, ứng dụng tạo backup `.pre_finance_upgrade_*.bak` trước khi chuẩn hóa JSON; không ghi đè các tổng tiền Booking, Pay hoặc Hóa đơn. Những lần chạy sau sử dụng database cục bộ hiện có, không xóa hoặc nạp đè dữ liệu.
 
 `data/hotel_management.db` và khóa ký token `data/.auth_secret` là dữ liệu riêng trên từng máy, được loại khỏi Git bằng `.gitignore`. Muốn khởi tạo lại dữ liệu demo từ đầu, hãy tắt ứng dụng, sao lưu rồi xóa `data/hotel_management.db`.
+
+
+## ERD Chen và Snapshot mùa cao điểm lịch sử
+
+- Mở `erd_chen.html` để xem sơ đồ Chen. Quan hệ `Dùng` là quan hệ ba ngôi `Phong–Booking–DichVu` (1:1:N); quan hệ `Thanh toán` là `Booking–Khach–Pay` (1:1:N). Đây là cách biểu diễn nghiệp vụ, không tạo thêm bảng vật lý.
+- Các bản số vật lý được giữ riêng: `Phong–MuaCaoDiem` 1:N; `Booking–Pay` 1:N theo lịch sử giao dịch; `Pay–HoaDon` 1:0..1.
+- Snapshot từng đêm dùng tỷ lệ phụ thu cộng thêm (`0.20` = 20%), lưu riêng tiền phòng cơ bản và `phi_mua_cao_diem`. Mã mùa cao điểm cũ không khớp cấu hình hiện tại được lưu trong `mua_cao_diem_id_lich_su`, không dùng làm khóa tham chiếu hiện hành.
+- Bộ seed SQLite và script MySQL đã được chuẩn hóa. Với database SQLite có sẵn, `database.py` tự kiểm tra và chuẩn hóa khi khởi động; backup được tạo trước khi có thay đổi.
+- Chi tiết: `docs/ERD_8_TABLES_MIGRATION.md` và `docs/HISTORICAL_PEAK_SNAPSHOT_NORMALIZATION.md`.
 
 ## Cập nhật code từ Git
 
@@ -46,7 +56,7 @@ Sau khi nhóm đẩy code mới lên GitHub, người dùng chạy `git pull` r�
 
 SQLite không hỗ trợ Stored Procedure theo cú pháp MySQL. Những procedure được API sử dụng đã được chuyển thành logic Python trong `database.py`; 17 trigger nghiệp vụ (cùng 4 trigger adapter) và 10 view có phiên bản SQLite riêng. Các API hiện tại vẫn sử dụng chung luồng nghiệp vụ đặt phòng, snapshot giá từng đêm, phụ thu mùa cao điểm, dịch vụ, thanh toán và hóa đơn.
 
-## Cấu hình tùy chọn và thanh toán QR / cổng thanh toán tự động (đã loại bỏ)
+## Cấu hình tùy chọn và thanh toán QR VietQR (Admin đối soát thủ công)
 
 Không cần tạo file `.env` để khởi động ứng dụng. Khóa ký token được tự tạo và lưu cục bộ tại `data/.auth_secret`.
 
@@ -86,7 +96,7 @@ Báo cáo hiển thị chi tiết theo từng giao dịch Pay/hóa đơn: khách
 
 ## Tình trạng nghiệm thu tài chính và Database (17/12/2026)
 
-Bản cập nhật hiện có test hồi quy cho Booking create/update/cancel và chống chồng lịch (bao gồm concurrency), tổng dịch vụ vào hóa đơn, chống thanh toán/hoàn tiền trùng, doanh thu tách ngày thu và ngày hoàn, Customer ownership, migration database cũ và xác nhận thanh toán thủ công bởi Admin retry. Chạy `python -m pytest -q` để chạy bộ test; biên bản chi tiết nằm tại `docs/GIAI_DOAN_1_2_KIEM_THU_NGHIEM.md`.
+Bản cập nhật gốc có test hồi quy cho Booking create/update/cancel và chống chồng lịch (bao gồm concurrency), tổng dịch vụ vào hóa đơn, chống thanh toán/hoàn tiền trùng, doanh thu tách ngày thu và ngày hoàn, Customer ownership, migration database cũ và xác nhận thanh toán thủ công bởi Admin retry. Bản bổ sung Data Management Layer, ERD Chen và chuẩn hóa snapshot mùa cao điểm có kiểm thử đồng bộ schema, Upsert và snapshot lịch sử; chạy `python -m pytest -q` để chạy toàn bộ bộ test hiện tại (62/62 PASS sau cập nhật). Biên bản nghiệp vụ gốc nằm tại `docs/GIAI_DOAN_1_2_KIEM_THU_NGHIEM.md`.
 
 **Lưu ý dữ liệu lịch sử:** một số Booking cũ có trạng thái `HOAN_THANH` dù `ngay_tra` dự kiến nằm trong tương lai. Phiên bản hiện tại cho phép Admin trả phòng sớm và ghi nhận `ngay_thuc_tra`; các dòng lịch sử chưa có thời điểm trả thực tế được giữ `NULL` để đối soát, không tự suy đoán. Các ngoại lệ tài chính cũ (nếu còn) cần được kiểm tra bằng `sqlite_database/finance_reconciliation_audit.sql`. Script MySQL cần được kiểm thử riêng trên MySQL Server.
 
@@ -98,10 +108,51 @@ Script `hotel_management_8_tables.sql` ghi rõ yêu cầu **MySQL 8.0.16+**. Ứ
 Giao diện HTML5 hiện có Dashboard Admin mới với 6 chỉ số vận hành, tổng hợp trạng thái Booking/phòng, thao tác nhanh, Booking và Pay gần đây. Customer Portal có tổng quan Booking, Booking đang xử lý, số hóa đơn và Booking sắp tới; thông tin lấy từ các API customer-scoped hiện hữu. Sidebar được chia nhóm theo vai trò, có menu responsive cho màn hình nhỏ. Không thay đổi schema hoặc nghiệp vụ, không thay đổi các trang Tkinter, và giữ nguyên tìm kiếm Booking trong báo cáo doanh thu. Xem `docs/UI_DASHBOARD_ADMIN_CUSTOMER_UPGRADE.md`.
 
 
-## Thanh toán QR không tích hợp SePay
+## Thanh toán QR VietQR và đối soát thủ công
 
 - Cấu hình `PAYMENT_BANK_CODE`, `PAYMENT_BANK_ACCOUNT`, `PAYMENT_ACCOUNT_NAME` trong `.env`.
 - Khách chọn chuyển khoản, hệ thống tạo VietQR kèm số tiền và mã `payment_code` (ví dụ `HTL00000015`).
-- Khách chuyển tiền qua ứng dụng ngân hàng. Ứng dụng khách sạn không nhận webhook và không tự xác nhận giao dịch.
+- Khách chuyển tiền qua ứng dụng ngân hàng. Ứng dụng khách sạn không tự nhận diện tiền vào và không tự xác nhận giao dịch.
 - Admin kiểm tra giao dịch trên tài khoản ngân hàng, đối chiếu đúng tài khoản nhận, số tiền và nội dung chuyển khoản, sau đó cập nhật Pay từ `CHO_THANH_TOAN` sang `THANH_CONG`. API chỉ chấp nhận xác nhận khi hóa đơn tồn tại và tổng tiền khớp.
-- Không cần tạo tài khoản dịch vụ trung gian, Secret, API Key hay URL webhook.
+- Không cần cấu hình tài khoản dịch vụ trung gian hoặc khóa API bổ sung.
+
+## Đặt phòng tại quầy (Admin / Lễ tân)
+
+Màn hình **Quản lý Booking → Đặt phòng tại quầy** cho phép nhân viên chọn Customer, ngày lưu trú, loại phòng, phòng khả dụng, dịch vụ và cách thanh toán. Booking luôn được lưu vào `booking.khach_id` của hồ sơ Customer đã chọn/tạo; dịch vụ được snapshot vào `dichvu.booking_id`.
+
+- Khách có tài khoản Customer có thể chọn thanh toán sau trong cổng Customer; lúc đó chưa tạo Pay/Hóa đơn.
+- Thu tại quầy hỗ trợ tiền mặt, chuyển khoản đã đối soát hoặc thẻ. Nhân viên phải xác nhận đã nhận tiền; hệ thống tạo Pay + Hóa đơn, xác nhận Pay và đồng bộ trạng thái Booking trong cùng Transaction.
+- Hồ sơ khách vãng lai được lưu trong `khach` nhưng chưa có quyền đăng nhập Customer Portal; theo luồng hiện tại khách vãng lai thanh toán tại quầy.
+- Dịch vụ có thể chỉnh sửa từ danh sách Booking khi Booking chưa phát sinh Pay. Khi đã phát sinh Pay/Hóa đơn, việc sửa bị chặn để bảo vệ tính toàn vẹn chứng từ.
+
+Chi tiết API và quy tắc đồng bộ xem `docs/ADMIN_FRONT_DESK_BOOKING_UPDATE.md`.
+
+## Đồng bộ Pay / Hóa đơn khi trả phòng (21/12/2026)
+
+Khi Admin thực hiện trả phòng, nếu Booking chưa có giao dịch đang chờ hoặc thành công, database tự tạo **một Pay + một Hóa đơn** trong cùng transaction với thao tác trả phòng. Pay khởi tạo bằng `method='CHUA_CHON'`, `status='CHO_THANH_TOAN'`; đây là khoản phải thu, không được hiểu là đã thanh toán.
+
+- Customer có tài khoản có thể vào Customer Portal chọn phương thức thanh toán; hệ thống tái sử dụng Pay/Hóa đơn đã tạo, không sinh giao dịch trùng.
+- Admin có thể chọn phương thức trong màn hình Thanh toán và chỉ chuyển Pay sang `THANH_CONG` sau khi thực tế nhận/đối soát tiền.
+- Với Booking đã hoàn thành từ database cũ nhưng chưa có Pay, vào **Quản lý Booking → Lập thanh toán**. Chức năng này tạo Pay/Hóa đơn chờ và có tính idempotent.
+- Không thể xác nhận thành công khi phương thức vẫn là `CHUA_CHON`; chuyển phương thức chỉ được thực hiện một lần trước khi tạo QR hoặc ghi nhận tiền.
+
+Kiểm thử hồi quy bổ sung: `tests/test_checkout_payment_sync.py`.
+
+---
+
+## Data Management Layer – đồng bộ dữ liệu khi làm việc nhóm
+
+Project đã bổ sung `data_layer/` để kiểm tra hợp đồng dữ liệu giữa SQL SQLite, SQL MySQL và các Pydantic request models của API. Lớp này không thay thế luồng nghiệp vụ hiện tại và không tự ý sửa database.
+
+```bash
+python tools/check_data_contract.py
+python -m pytest -q
+```
+
+Có thể kiểm tra thêm database SQLite đang chạy:
+
+```bash
+python tools/check_data_contract.py --database data/hotel_management.db
+```
+
+`data_layer/upsert.py` chỉ cho phép Upsert dữ liệu danh mục trong một số bảng được kiểm soát; không dùng thay thế logic Booking, Pay, HoaDon hoặc dữ liệu sử dụng dịch vụ. Hướng dẫn folder, quy trình thay đổi cột và quy tắc phối hợp nhóm nằm tại `docs/DATA_MANAGEMENT_LAYER.md`.

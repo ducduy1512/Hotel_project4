@@ -20,9 +20,9 @@ Các bảng nghiệp vụ chính tiếp tục giữ khóa chính/khóa ngoại v
 | Cấu trúc cũ | Cách lưu mới | Lý do |
 |---|---|---|
 | `users` | Gộp vào `khach` qua `auth_id`, `username`, `password_hash`, `role`, `is_active`, `created_at` | Giữ đăng nhập và phân quyền mà không tạo bảng thứ 9 |
-| `payment_qr` | Gộp vào `pay` qua `payment_code`, `qr_created_at`, `cổng thanh toán tự động (đã loại bỏ)_transaction_id`, `cổng thanh toán tự động (đã loại bỏ)_reference_code`, `received_amount`, `received_account_number`, `received_at` | Giữ tạo QR, đối soát callback và trạng thái thanh toán |
+| `payment_qr` và metadata nhận tiền | Gộp metadata VietQR/đối soát thủ công vào `pay` qua `payment_code`, `qr_created_at`, `received_amount`, `received_account_number`, `received_at` | QR chỉ cung cấp thông tin chuyển khoản; Admin đối chiếu giao dịch thực nhận và xác nhận thủ công |
 | `phong_muacaodiem` | Bỏ bảng nối; chuyển `phong_id` và `he_so_gia` vào `muacaodiem` | Mỗi bản ghi mùa cao điểm thuộc một phòng, đúng ERD mục tiêu |
-| `sepay_webhook_events` | Loại bỏ hoàn toàn | Không còn webhook; Admin đối chiếu ngân hàng và xác nhận Pay thủ công |
+| Bảng sự kiện thanh toán tự động cũ | Không còn trong mô hình 8 bảng | Admin đối chiếu ngân hàng và xác nhận Pay thủ công |
 
 SQLite có ba view tương thích tên cũ `users`, `payment_qr`, `phong_muacaodiem`; các view này không được tính là bảng vật lý. Các view báo cáo `v_*` cũng chỉ là view.
 
@@ -47,3 +47,20 @@ Chạy `python app.py`. Database mới được tạo từ `sqlite_database/sche
 Mở và chạy toàn bộ `hotel_management_8_tables.sql`. Script tạo lại schema `hotel_management_erd`, nạp bộ dữ liệu của database project hiện tại, tạo các view, 15 trigger nghiệp vụ, 3 function và 18 stored procedure. Script có câu truy vấn cuối để kiểm tra danh sách 8 bảng vật lý. Script xóa các bảng/view cùng tên trong `hotel_management_erd` trước khi tạo lại; cần sao lưu database trước khi chạy nếu muốn giữ dữ liệu đang có.
 
 > Script MySQL là bản SQL tham chiếu/triển khai MySQL. Ứng dụng GUI hiện tại vẫn sử dụng SQLite qua `database.py`.
+
+## 5. Quan hệ ba ngôi trong ERD Chen
+
+`erd_chen.html` thể hiện hai nghiệp vụ dưới dạng quan hệ ba ngôi (ternary) để làm rõ ngữ cảnh nghiệp vụ:
+
+- **Dùng (Phong–Booking–DichVu), 1:1:N:** mỗi dòng dịch vụ đã chọn thuộc đúng một phòng và một Booking; một cặp phòng–Booking có thể có nhiều dòng dịch vụ. `booking.phong_id` xác định phòng của Booking; `dichvu.booking_id` xác định lần đặt phòng; Trigger bảo đảm `dichvu.phong_id` khớp phòng của Booking. Bảng `dichvu` đồng thời chứa danh mục dùng chung và dịch vụ mặc định theo phòng, nên các dòng đó không tham gia quan hệ Dùng cho đến khi được snapshot vào một Booking.
+- **Thanh toán (Booking–Khach–Pay), 1:1:N:** mỗi Pay thuộc đúng một Booking và đúng khách của Booking; một cặp Booking–khách có thể có nhiều lần thử thanh toán/lịch sử. `pay.booking_id` và `pay.khach_id` được kiểm tra bằng Trigger/API; không tạo bảng nối bổ sung.
+
+Đây là cách biểu diễn nghiệp vụ trong sơ đồ Chen; nó **không yêu cầu** tạo thêm bảng thứ 9 hoặc thêm bảng nối SQL. Các khóa ngoại hiện hữu cùng Trigger đã thực thi sự nhất quán của các ID.
+
+## 6. Bản số quan hệ theo schema vật lý
+
+- `LoaiPhong` 1:N `Phong`.
+- `Phong` 1:N `MuaCaoDiem` (mỗi dòng mùa cao điểm thuộc đúng một phòng; không còn quan hệ N:N/bảng nối `phong_muacaodiem`).
+- `Phong` 1:N `Booking`; `Khach` 1:N `Booking`.
+- `Booking` 1:N `Pay` theo lịch sử giao dịch. UNIQUE trên `active_booking_id` (MySQL) / partial UNIQUE index (SQLite) chỉ giới hạn tối đa một Pay đang `CHO_THANH_TOAN` hoặc `THANH_CONG` cho mỗi Booking, không giới hạn số Pay lịch sử.
+- `Pay` 1:0..1 `HoaDon`: mỗi hóa đơn tham chiếu đúng một Pay; mỗi Pay có tối đa một hóa đơn, nhưng có thể chưa có hóa đơn.

@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
 import base64
 from urllib.request import Request, urlopen
 
@@ -29,6 +30,16 @@ class CustomerPortalPage:
         self._build_tabs()
         self.refresh_bookings()
         self.refresh_invoices()
+
+    @staticmethod
+    def _night_has_peak_surcharge(night):
+        """Recognize both live season IDs and historical snapshots with fee only."""
+        if night.get("mua_cao_diem_id") is not None:
+            return True
+        try:
+            return Decimal(str(night.get("phi_mua_cao_diem") or 0)) > 0
+        except (InvalidOperation, TypeError, ValueError):
+            return False
 
     def _build_header(self):
         header = tk.Frame(self.frame, bg=self.NAVY, height=92)
@@ -245,7 +256,7 @@ class CustomerPortalPage:
             season_lines = [
                 f"{night.get('ngay')}: phụ thu +{night.get('he_so_gia')} × {self._money(night.get('gia_co_ban'))} = {self._money(night.get('phi_mua_cao_diem'))}"
                 for night in price_preview.get("chi_tiet_mua_cao_diem", [])
-                if night.get("mua_cao_diem_id") is not None
+                if self._night_has_peak_surcharge(night)
             ]
             season_label = "CÓ ÁP DỤNG MÙA CAO ĐIỂM" if price_preview.get("ap_dung_mua_cao_diem") else "Không áp dụng mùa cao điểm"
             tk.Label(
@@ -338,7 +349,7 @@ class CustomerPortalPage:
                 dialog.destroy()
                 rates = []
                 for night in created.get("chi_tiet_mua_cao_diem") or []:
-                    if night.get("mua_cao_diem_id") is not None:
+                    if self._night_has_peak_surcharge(night):
                         rate = str(night.get("he_so_gia", "")).rstrip("0").rstrip(".")
                         if rate and rate not in rates:
                             rates.append(rate)
@@ -370,7 +381,7 @@ class CustomerPortalPage:
         amount = self._money(row.get("tien_phu_phi_mua_cao_diem", 0))
         factors = []
         for night in row.get("chi_tiet_mua_cao_diem") or []:
-            if night.get("mua_cao_diem_id") is not None:
+            if self._night_has_peak_surcharge(night):
                 value = str(night.get("he_so_gia", "")).rstrip("0").rstrip(".")
                 if value and value not in factors:
                     factors.append(value)

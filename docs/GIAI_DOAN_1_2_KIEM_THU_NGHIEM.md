@@ -114,3 +114,9 @@ Chưa chuyển sang GUI cho tới khi hoàn tất các bước:
 ## 8. File đối soát
 
 Mở `sqlite_database/finance_reconciliation_audit.sql` trên **bản sao đã qua migration cộng cột PAY** của SQLite database để chạy các truy vấn SELECT / PRAGMA. File chỉ đọc, không sửa hoặc xóa dữ liệu. Nên lưu kết quả truy vấn kèm chứng từ phê duyệt điều chỉnh trước khi thực hiện bất kỳ thay đổi lịch sử nào.
+
+## Bổ sung đồng bộ thanh toán sau trả phòng (21/12/2026)
+
+Bản cập nhật mới nhất bổ sung `CHUA_CHON` làm phương thức trung gian chỉ dành cho Pay đang `CHO_THANH_TOAN`. Khi Admin trả phòng và Booking chưa có Pay đang hoạt động, hệ thống tạo Pay cùng Hóa đơn trong transaction trả phòng; không tự xác nhận đã thu tiền. Customer hoặc Admin chọn phương thức thật trước khi xác nhận thanh toán. Admin có thể lập Pay cho Booking hoàn thành từ database cũ chưa có giao dịch bằng nút **Lập thanh toán**; thao tác có tính idempotent.
+
+Kiểm thử hồi quy sau cập nhật: **53/53 PASS** (`PYTHONPATH=. pytest -q`); `python -m compileall -q api pages app.py database.py` và `node --check frontend/app.js` đều thành công. Các test mới kiểm tra Pay/Hóa đơn khi check-out, khôi phục Booking cũ chưa có Pay, chọn phương thức từ Customer Portal và đối soát chuyển khoản thủ công. Đây là kết quả kiểm thử SQLite/API và kiểm tra cú pháp; script MySQL cần được chạy xác minh riêng trên MySQL Server 8.0.16+.

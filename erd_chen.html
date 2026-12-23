@@ -5,150 +5,162 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ERD Chen – Hotel Management</title>
 <style>
-body{margin:0;font:14px/1.45 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;color:#17202a;background:#fff}
-header{padding:16px 24px 6px}
-h1{margin:0 0 2px;font-size:21px;font-weight:600}
-header p{margin:0;color:#52606d;max-width:980px}
-.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:8px 24px;position:sticky;top:0;background:#fffffff2;border-bottom:1px solid #dde3ea;z-index:2}
-.bar button{font:inherit;padding:3px 12px;border:1px solid #9aa7b5;background:#fff;border-radius:4px;cursor:pointer}
-.bar button:hover{background:#eef3f8}
-.bar label{display:flex;gap:6px;align-items:center;cursor:pointer}
-#wrap{overflow:auto;height:calc(100vh - 118px);background-color:#fff;
-  background-image:linear-gradient(#e9edf2 1px,transparent 1px),linear-gradient(90deg,#e9edf2 1px,transparent 1px);background-size:20px 20px}
+:root{--ink:#172433;--muted:#5c6b79;--line:#344657;--grid:#e9eef3;--blue:#e5efff;--teal:#e2f5f0;--amber:#fff2d6;--purple:#f0eaff}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:14px/1.5 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;background:#fff}
+header{padding:17px 24px 8px}
+h1{margin:0 0 4px;font-size:22px;font-weight:700}
+header p{margin:0;color:var(--muted);max-width:1100px}
+.toolbar{position:sticky;top:0;z-index:5;display:flex;gap:10px 18px;align-items:center;flex-wrap:wrap;padding:9px 24px;background:#ffffffed;border-top:1px solid #eef1f4;border-bottom:1px solid #dce3ea}
+button{font:inherit;padding:5px 12px;border:1px solid #9aa9b7;background:#fff;border-radius:6px;cursor:pointer;color:var(--ink)}
+button:hover{background:#f0f5fa}
+label{display:flex;align-items:center;gap:7px;cursor:pointer;color:#40515f}
+#canvas{height:calc(100vh - 164px);min-height:560px;overflow:auto;background-color:#fff;background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
 svg{display:block}
-.notes{padding:14px 24px 28px;color:#52606d;font-size:13px;max-width:980px}
-.notes code{font:12px ui-monospace,Menlo,Consolas,monospace;color:#17202a}
+.notes{padding:13px 24px 26px;max-width:1200px;color:var(--muted);font-size:13px}
+.notes b{color:var(--ink)}
+.key{display:inline-block;padding:0 6px;border:1px solid #8fa0af;border-radius:4px;color:#9a3412;font-weight:700;margin:0 3px}
+@media(max-width:720px){header{padding:14px}.toolbar{padding:8px 14px}#canvas{height:70vh}.notes{padding:12px 14px}}
 </style>
 </head>
 <body>
 <header>
-  <h1>ERD Chen – Hotel Management (8 thực thể)</h1>
-  <p>Mỗi thực thể ứng với một bảng trong <code>hotel_management_8_tables.sql</code>; thuộc tính lấy từ đúng các cột của bảng. Cuộn hoặc kéo để di chuyển, dùng nút phóng to / thu nhỏ để xem chi tiết.</p>
+  <h1>ERD Chen – Hệ thống Quản lý Khách sạn (8 thực thể)</h1>
+  <p>Sơ đồ khái niệm theo ký pháp Chen, đồng bộ với 8 bảng vật lý. Hai nghiệp vụ <b>Dùng dịch vụ</b> và <b>Thanh toán</b> được thể hiện bằng quan hệ ba ngôi để nhấn mạnh các đối tượng phải cùng tham gia.</p>
 </header>
-<div class="bar">
+<div class="toolbar">
   <button id="zin">Phóng to +</button><button id="zout">Thu nhỏ −</button><button id="zfit">Vừa chiều rộng</button>
-  <label><input type="checkbox" id="showFk"> Hiện cả thuộc tính khóa ngoại</label>
+  <label><input type="checkbox" id="showFk"> Hiện thuộc tính khóa ngoại</label>
   <button id="dl">Tải SVG</button>
 </div>
-<div id="wrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg" font-family="IBM Plex Sans, Segoe UI, Arial, sans-serif"></svg></div>
+<div id="canvas"><svg id="svg" xmlns="http://www.w3.org/2000/svg" font-family="IBM Plex Sans, Segoe UI, Arial, sans-serif"></svg></div>
 <div class="notes">
-  Ký hiệu: hình chữ nhật = thực thể; hình elip = thuộc tính (gạch chân = khóa chính, nét đứt = thuộc tính suy diễn, ở đây là cột sinh <code>active_booking_id</code> của MySQL); hình thoi = quan hệ; <b>1</b>/<b>N</b> = bản số.
-  Khóa ngoại được thể hiện bằng quan hệ nên mặc định không vẽ thành elip; bật ô "Hiện cả thuộc tính khóa ngoại" nếu cần đối chiếu từng cột.
-  <code>DichVu.phong_id</code> và <code>DichVu.booking_id</code> cho phép NULL (dịch vụ mặc định gắn phòng, dịch vụ tùy chọn gắn booking).
+  <b>Ký hiệu:</b> hình chữ nhật = thực thể; hình elip = thuộc tính; thuộc tính gạch chân = khóa chính; nét đứt = cột sinh MySQL; hình thoi = quan hệ; <span class="key">1</span>/<span class="key">N</span> = lực lượng quan hệ.
+  Khóa ngoại được thể hiện bằng cạnh quan hệ nên mặc định ẩn elip khóa ngoại; bật tùy chọn để đối chiếu tên cột vật lý.
+  <br><b>Quan hệ ba ngôi Dùng (Phong–Booking–DichVu):</b> mỗi dòng dịch vụ thuộc đúng một phòng và một Booking; một cặp phòng–Booking có thể có nhiều dòng dịch vụ (1:1:N).
+  <br><b>Quan hệ ba ngôi Thanh toán (Booking–Khach–Pay):</b> mỗi Pay thuộc đúng một Booking và đúng khách của Booking; một cặp Booking–khách có thể có nhiều Pay lịch sử (1:1:N), ví dụ giao dịch thất bại hoặc hoàn tiền.
+  <br><b>Ghi chú vật lý:</b> <code>DichVu</code> còn lưu danh mục tùy chọn và dịch vụ mặc định theo phòng, vì vậy không phải mọi dòng <code>dichvu</code> đều tham gia quan hệ <i>Dùng</i>. Trigger kiểm tra phòng của dòng dịch vụ phải khớp phòng của Booking. Trigger Pay kiểm tra khách thanh toán phải khớp khách của Booking. <code>Pay.active_booking_id</code> là cột sinh VIRTUAL riêng của MySQL; SQLite dùng partial UNIQUE index.
+  <br><b>Bản số còn lại:</b> LoaiPhong–Phong 1:N; Phong–MuaCaoDiem 1:N; Phong–Booking 1:N; Khach–Booking 1:N; Pay–HoaDon 1:0..1 (một Pay có thể chưa có hóa đơn, hoặc có tối đa một hóa đơn).
 </div>
-
 <script>
-/* Thuộc tính: "*" khóa chính, "^" khóa ngoại, "~" suy diễn (cột sinh). Tên cột đúng như SQL. */
+/* Attribute flags: * = primary key, ^ = foreign key, ~ = generated MySQL column. */
 const E={
- LoaiPhong:{x:330,y:1050,a:["*id","ten","gia_co_ban","suc_chua"]},
- Phong:{x:1300,y:1050,a:["*id","so_phong","trang_thai","^loai_phong_id"]},
- MuaCaoDiem:{x:1300,y:300,a:["*id","tu_ngay","den_ngay","he_so_gia","^phong_id"]},
- DichVu:{x:2400,y:300,a:["*id","ten","don_gia","so_luong","loai_dichvu","nhom_dich_vu","don_vi_tinh","dang_hoat_dong","^phong_id","^booking_id"]},
- Booking:{x:2400,y:1050,a:["*id","ngay_dat","ngay_nhan","ngay_tra","ngay_thuc_tra","trang_thai","tien_phong_du_kien","tien_phu_phi_mua_cao_diem","ap_dung_mua_cao_diem","chi_tiet_mua_cao_diem","^phong_id","^khach_id"]},
- Khach:{x:2400,y:2000,a:["*id","ho_ten","cccd","sdt","auth_id","username","password_hash","role","is_active","created_at"]},
- Pay:{x:3600,y:1550,a:["*id","ngay_thanh_toan","so_tien","method","status","ngay_hoan_tien","ly_do_hoan_tien","~active_booking_id","tien_phong_ap_dung","tien_phu_phi_mua_cao_diem","ap_dung_mua_cao_diem","chi_tiet_mua_cao_diem","payment_code","qr_created_at","received_amount","received_account_number","received_at","^booking_id","^khach_id"]},
- HoaDon:{x:5100,y:1550,a:["*id","tien_phong","tien_phu_phi_mua_cao_diem","tien_dich_vu","tong_tien","ngay_lap","^pay_id"]}
+  LoaiPhong:{x:430,y:800,a:["*id","ten","gia_co_ban","suc_chua"]},
+  Phong:{x:1370,y:800,a:["*id","so_phong","trang_thai","^loai_phong_id"]},
+  MuaCaoDiem:{x:1370,y:220,a:["*id","tu_ngay","den_ngay","he_so_gia","^phong_id"]},
+  Booking:{x:2480,y:800,a:["*id","ngay_dat","ngay_nhan","ngay_tra","ngay_thuc_tra","trang_thai","tien_phong_du_kien","tien_phu_phi_mua_cao_diem","ap_dung_mua_cao_diem","chi_tiet_mua_cao_diem","^phong_id","^khach_id"]},
+  Khach:{x:2480,y:1530,a:["*id","ho_ten","cccd","sdt","auth_id","username","password_hash","role","is_active","created_at"]},
+  DichVu:{x:3650,y:220,a:["*id","ten","don_gia","so_luong","loai_dichvu","nhom_dich_vu","don_vi_tinh","dang_hoat_dong","^phong_id","^booking_id"]},
+  Pay:{x:3920,y:1300,a:["*id","ngay_thanh_toan","so_tien","method","status","ngay_hoan_tien","ly_do_hoan_tien","~active_booking_id","tien_phong_ap_dung","tien_phu_phi_mua_cao_diem","ap_dung_mua_cao_diem","chi_tiet_mua_cao_diem","payment_code","qr_created_at","received_amount","received_account_number","received_at","^booking_id","^khach_id"]},
+  HoaDon:{x:5200,y:1300,a:["*id","tien_phong","tien_phu_phi_mua_cao_diem","tien_dich_vu","tong_tien","ngay_lap","^pay_id"]}
 };
-/* [thực thể 1, thực thể 2, nhãn, bản số 1, bản số 2] */
+/* Relationship specs. For ternary relationships, cardinalities are shown per branch. */
 const R=[
- ["LoaiPhong","Phong","Phân loại","1","N"],
- ["Phong","MuaCaoDiem","Áp dụng","1","N"],
- ["Phong","Booking","Được đặt","1","N"],
- ["Phong","DichVu","Cung cấp","1","N"],
- ["Booking","DichVu","Dùng","1","N"],
- ["Khach","Booking","Tạo","1","N"],
- ["Booking","Pay","Thanh toán","1","N"],
- ["Khach","Pay","Thực hiện","1","N"],
- ["Pay","HoaDon","Xuất hóa đơn","1","1"]
+  {kind:"binary",a:"LoaiPhong",b:"Phong",label:"Phân loại",ca:"1",cb:"N",x:900,y:800},
+  {kind:"binary",a:"Phong",b:"MuaCaoDiem",label:"Áp dụng",ca:"1",cb:"N",x:1370,y:500},
+  {kind:"binary",a:"Phong",b:"Booking",label:"Đặt",ca:"1",cb:"N",x:1930,y:800},
+  {kind:"binary",a:"Khach",b:"Booking",label:"Tạo",ca:"1",cb:"N",x:2480,y:1165},
+  {kind:"ternary",label:"Dùng",x:2510,y:365,participants:[{name:"Phong",card:"1"},{name:"Booking",card:"1"},{name:"DichVu",card:"N"}]},
+  {kind:"ternary",label:"Thanh toán",x:3330,y:1190,participants:[{name:"Booking",card:"1"},{name:"Khach",card:"1"},{name:"Pay",card:"N"}]},
+  {kind:"binary",a:"Pay",b:"HoaDon",label:"Xuất hóa đơn",ca:"1",cb:"0..1",x:4560,y:1300}
 ];
-const NS="http://www.w3.org/2000/svg",EW=140,EH=52,AH=30,STROKE="#2b3a4a";
-const svg=document.getElementById("svg"),wrap=document.getElementById("wrap");
-let zoom=1,vb;
-const camel=s=>s.replace(/_([a-z])/g,(m,c)=>c.toUpperCase());
-const el=(n,a,p)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;};
-const txtW=s=>Math.max(60,s.length*6.9+26);
-
+const NS="http://www.w3.org/2000/svg",EW=178,EH=58,AH=36,STROKE="#33485a";
+const svg=document.getElementById("svg"),canvas=document.getElementById("canvas");
+let zoom=1,viewBox=[0,0,1,1];
+const camel=s=>s.replace(/_([a-z])/g,(_,c)=>c.toUpperCase());
+const el=(name,attrs,parent)=>{const node=document.createElementNS(NS,name);for(const k in attrs)node.setAttribute(k,attrs[k]);if(parent)parent.appendChild(node);return node;};
+const normAngle=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+function textNode(parent,x,y,value,attrs={}){const t=el("text",{x,y,fill:"#172433",...attrs},parent);t.textContent=value;return t;}
+function relationCenters(){return R.map(r=>({x:r.x,y:r.y}));}
 function build(){
   svg.innerHTML="";
   const showFk=document.getElementById("showFk").checked;
   const gLines=el("g",{},svg),gShapes=el("g",{},svg),gText=el("g",{},svg);
-  const pos={},dia=[];
-  R.forEach(([a,b,l,ca,cb])=>{
-    const m={x:(E[a].x+E[b].x)/2,y:(E[a].y+E[b].y)/2};
-    dia.push({a,b,l,ca,cb,x:m.x,y:m.y});
-  });
-  let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
-  const grow=(x,y,rx,ry)=>{minX=Math.min(minX,x-rx);maxX=Math.max(maxX,x+rx);minY=Math.min(minY,y-ry);maxY=Math.max(maxY,y+ry);};
+  const centers=relationCenters();
+  const bounds={minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};
+  const grow=(x,y,rx,ry)=>{bounds.minX=Math.min(bounds.minX,x-rx);bounds.maxX=Math.max(bounds.maxX,x+rx);bounds.minY=Math.min(bounds.minY,y-ry);bounds.maxY=Math.max(bounds.maxY,y+ry);};
 
-  /* thuộc tính */
-  for(const n in E){
-    const e=E[n],items=e.a.filter(s=>showFk||s[0]!=="^").map(s=>{
-      const k=/[*^~]/.test(s[0])?s[0]:"",name=k?s.slice(1):s,label=camel(name);
-      return{k,label,w:txtW(label)};});
-    const ex=dia.filter(d=>d.a===n||d.b===n).map(d=>Math.atan2(d.y-e.y,d.x-e.x));
-    const maxW=Math.max(...items.map(i=>i.w)),avg=items.reduce((s,i)=>s+i.w,0)/items.length;
-    const unit=avg*0.85+26;
-    const R0=Math.max(150,50+maxW/2+EW/2-10),step=maxW*0.5+AH+50;
-    let left=items.slice(),ring=0;
+  /* Place Chen attribute ovals around every entity, avoiding its relationship spokes. */
+  for(const name of Object.keys(E)){
+    const entity=E[name];
+    const attrs=entity.a.filter(a=>showFk||a[0]!=="^").map(raw=>{
+      const flag="*^~".includes(raw[0])?raw[0]:"";
+      const key=flag?raw.slice(1):raw;
+      const label=camel(key);
+      return {flag,label,w:Math.min(230,Math.max(76,label.length*6.7+30))};
+    });
+    const angles=centers.filter(c=>c.x!==entity.x||c.y!==entity.y).map(c=>Math.atan2(c.y-entity.y,c.x-entity.x));
+    const maxW=Math.max(76,...attrs.map(a=>a.w));
+    const unit=Math.max(105,maxW*.83+28);
+    const r0=Math.max(165,70+maxW/2+EW/2);
+    const step=maxW*.45+AH+48;
+    let left=attrs.slice(),ring=0;
     while(left.length){
-      const r=R0+ring*step,N=720,ok=[];
-      for(let i=0;i<N;i++){
-        const th=-Math.PI+(i+.5)*2*Math.PI/N,half=Math.asin(Math.min(1,(AH+34)/r));
-        if(!ex.some(a=>Math.abs(Math.atan2(Math.sin(th-a),Math.cos(th-a)))<half))ok.push(th);
+      const radius=r0+ring*step,available=[];
+      const half=Math.asin(Math.min(1,(AH+38)/radius));
+      for(let i=0;i<1200;i++){
+        const a=-Math.PI+(i+.5)*2*Math.PI/1200;
+        if(!angles.some(edge=>Math.abs(normAngle(a,edge))<half))available.push(a);
       }
-      const cap=Math.max(1,Math.floor(ok.length/N*2*Math.PI*r/unit));
-      const ringsLeft=Math.ceil(left.length/cap),m=Math.ceil(left.length/ringsLeft);
-      const take=left.splice(0,m);
-      take.forEach((it,j)=>{
-        const th=ok[Math.min(ok.length-1,Math.floor((j+.25+.5*(ring%2))/m*ok.length))],x=e.x+r*Math.cos(th),y=e.y+r*Math.sin(th);
-        const rx=it.w/2,ry=AH/2;
-        el("line",{x1:e.x,y1:e.y,x2:x,y2:y,stroke:STROKE,"stroke-width":1},gLines);
-        el("ellipse",{cx:x,cy:y,rx,ry,fill:it.k==="^"?"#fff3d6":"#fff",stroke:STROKE,"stroke-width":1.3,"stroke-dasharray":it.k==="~"?"5 3":""},gShapes);
-        const t=el("text",{x,y:y+4,"text-anchor":"middle","font-size":12,fill:"#17202a"},gText);t.textContent=it.label;
-        if(it.k==="*")t.setAttribute("text-decoration","underline");
+      const capacity=Math.max(1,Math.floor(available.length/1200*2*Math.PI*radius/unit));
+      const ringsNeeded=Math.ceil(left.length/capacity),takeCount=Math.ceil(left.length/ringsNeeded);
+      const take=left.splice(0,takeCount);
+      take.forEach((a,i)=>{
+        const angle=available[Math.min(available.length-1,Math.floor((i+.3+.5*(ring%2))/take.length*available.length))];
+        const x=entity.x+radius*Math.cos(angle),y=entity.y+radius*Math.sin(angle),rx=a.w/2,ry=AH/2;
+        el("line",{x1:entity.x,y1:entity.y,x2:x,y2:y,stroke:STROKE,"stroke-width":1},gLines);
+        el("ellipse",{cx:x,cy:y,rx,ry,fill:a.flag==="^"?"#fff4dc":"#fff",stroke:STROKE,"stroke-width":1.25,"stroke-dasharray":a.flag==="~"?"5 3":""},gShapes);
+        const t=textNode(gText,x,y+4,a.label,{"text-anchor":"middle","font-size":12.2});
+        if(a.flag==="*")t.setAttribute("text-decoration","underline");
         grow(x,y,rx,ry);
       });
       ring++;
     }
   }
-  /* quan hệ */
-  dia.forEach(d=>{
-    const A=E[d.a],B=E[d.b],w=84,h=40;
-    [[A,d.ca],[B,d.cb]].forEach(([en,card])=>{
-      el("line",{x1:en.x,y1:en.y,x2:d.x,y2:d.y,stroke:STROKE,"stroke-width":1.4},gLines);
-      const dx=d.x-en.x,dy=d.y-en.y,L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L;
-      const t=el("text",{x:en.x+ux*(EW/2+38)-uy*14,y:en.y+uy*(EH/2+38)+ux*14+5,"text-anchor":"middle","font-size":15,"font-weight":700,fill:"#c2410c"},gText);
-      t.textContent=card;
+
+  /* Draw binary and ternary relationship spokes first; nodes are layered above them. */
+  for(const rel of R){
+    const participants=rel.kind==="binary"?
+      [{name:rel.a,card:rel.ca},{name:rel.b,card:rel.cb}]:rel.participants;
+    participants.forEach(part=>{
+      const entity=E[part.name];
+      el("line",{x1:entity.x,y1:entity.y,x2:rel.x,y2:rel.y,stroke:STROKE,"stroke-width":1.55},gLines);
+      const dx=entity.x-rel.x,dy=entity.y-rel.y,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len;
+      const edgeOffset=Math.min(EW/2/(Math.abs(ux)||1e-6),EH/2/(Math.abs(uy)||1e-6))+24;
+      const px=entity.x-ux*edgeOffset,py=entity.y-uy*edgeOffset;
+      textNode(gText,px,py+5,part.card,{"text-anchor":"middle","font-size":14,"font-weight":700,fill:"#b45309","paint-order":"stroke","stroke":"#fff","stroke-width":4});
     });
-    el("polygon",{points:`${d.x},${d.y-h} ${d.x+w},${d.y} ${d.x},${d.y+h} ${d.x-w},${d.y}`,fill:"#fff",stroke:STROKE,"stroke-width":1.5},gShapes);
-    const parts=d.l.length>9?[d.l.split(" ").slice(0,Math.ceil(d.l.split(" ").length/2)).join(" "),d.l.split(" ").slice(Math.ceil(d.l.split(" ").length/2)).join(" ")]:[d.l];
-    const t=el("text",{x:d.x,y:d.y+(parts.length>1?-2:4),"text-anchor":"middle","font-size":13,fill:"#17202a"},gText);
-    parts.forEach((p,i)=>{const s=el("tspan",{x:d.x,dy:i?15:0},t);s.textContent=p;});
-    grow(d.x,d.y,w,h);
-  });
-  /* thực thể */
-  for(const n in E){
-    const e=E[n];
-    el("rect",{x:e.x-EW/2,y:e.y-EH/2,width:EW,height:EH,fill:"#dbe8f6",stroke:STROKE,"stroke-width":2},gShapes);
-    const t=el("text",{x:e.x,y:e.y+5,"text-anchor":"middle","font-size":15,"font-weight":600,fill:"#0f2236"},gText);t.textContent=n;
-    grow(e.x,e.y,EW/2,EH/2);
+    const w=rel.kind==="ternary"?112:94,h=rel.kind==="ternary"?56:44;
+    el("polygon",{points:`${rel.x},${rel.y-h} ${rel.x+w},${rel.y} ${rel.x},${rel.y+h} ${rel.x-w},${rel.y}`,fill:rel.kind==="ternary"?"#eaf5f4":"#fff",stroke:STROKE,"stroke-width":1.6},gShapes);
+    textNode(gText,rel.x,rel.y+5,rel.label,{"text-anchor":"middle","font-size":13,"font-weight":600});
+    grow(rel.x,rel.y,w,h);
   }
-  const p=40;vb=[minX-p,minY-p,maxX-minX+2*p,maxY-minY+2*p];
-  svg.setAttribute("viewBox",vb.join(" "));apply();
+
+  /* Entity rectangles are drawn last to keep relationship lines behind them. */
+  const fills={LoaiPhong:"#fde8f1",Phong:"#eee9ff",MuaCaoDiem:"#fff3d9",Booking:"#e4efff",Khach:"#e7e9ff",DichVu:"#dff5f0",Pay:"#eff8df",HoaDon:"#e1f7e8"};
+  for(const name of Object.keys(E)){
+    const entity=E[name];
+    el("rect",{x:entity.x-EW/2,y:entity.y-EH/2,width:EW,height:EH,rx:4,fill:fills[name],stroke:STROKE,"stroke-width":2},gShapes);
+    textNode(gText,entity.x,entity.y+5,name,{"text-anchor":"middle","font-size":15,"font-weight":700});
+    grow(entity.x,entity.y,EW/2,EH/2);
+  }
+  const pad=70;viewBox=[bounds.minX-pad,bounds.minY-pad,bounds.maxX-bounds.minX+2*pad,bounds.maxY-bounds.minY+2*pad];
+  svg.setAttribute("viewBox",viewBox.join(" "));
+  applyZoom();
 }
-function apply(){svg.setAttribute("width",vb[2]*zoom);svg.setAttribute("height",vb[3]*zoom);}
-function fit(){zoom=Math.min(1,(wrap.clientWidth-4)/vb[2]);apply();}
-document.getElementById("zin").onclick=()=>{zoom*=1.25;apply();};
-document.getElementById("zout").onclick=()=>{zoom/=1.25;apply();};
+function applyZoom(){svg.setAttribute("width",viewBox[2]*zoom);svg.setAttribute("height",viewBox[3]*zoom);}
+function fit(){zoom=Math.min(1,(canvas.clientWidth-8)/viewBox[2]);applyZoom();}
+document.getElementById("zin").onclick=()=>{zoom=Math.min(2.5,zoom*1.2);applyZoom();};
+document.getElementById("zout").onclick=()=>{zoom=Math.max(.12,zoom/1.2);applyZoom();};
 document.getElementById("zfit").onclick=fit;
 document.getElementById("showFk").onchange=()=>{build();fit();};
 document.getElementById("dl").onclick=()=>{
-  const c=svg.cloneNode(true);c.setAttribute("width",vb[2]);c.setAttribute("height",vb[3]);
-  const bg=document.createElementNS(NS,"rect");["x","y"].forEach((k,i)=>bg.setAttribute(k,vb[i]));bg.setAttribute("width",vb[2]);bg.setAttribute("height",vb[3]);bg.setAttribute("fill","#fff");c.insertBefore(bg,c.firstChild);
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(c)],{type:"image/svg+xml"}));
-  a.download="erd_chen_hotel_management.svg";a.click();
+  const clone=svg.cloneNode(true);clone.setAttribute("width",viewBox[2]);clone.setAttribute("height",viewBox[3]);
+  const bg=document.createElementNS(NS,"rect");bg.setAttribute("x",viewBox[0]);bg.setAttribute("y",viewBox[1]);bg.setAttribute("width",viewBox[2]);bg.setAttribute("height",viewBox[3]);bg.setAttribute("fill","#fff");clone.insertBefore(bg,clone.firstChild);
+  const blob=new Blob([new XMLSerializer().serializeToString(clone)],{type:"image/svg+xml;charset=utf-8"});
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="erd_chen_hotel_management.svg";a.click();URL.revokeObjectURL(url);
 };
-build();fit();addEventListener("resize",()=>{});
+build();fit();window.addEventListener("resize",fit);
 </script>
 </body>
 </html>
