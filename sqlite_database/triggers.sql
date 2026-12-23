@@ -244,7 +244,13 @@ CREATE TRIGGER IF NOT EXISTS trg_pay_bu_validate
 BEFORE UPDATE ON pay
 BEGIN
   SELECT CASE WHEN NEW.booking_id<>OLD.booking_id OR NEW.khach_id<>OLD.khach_id OR
-    NEW.ngay_thanh_toan<>OLD.ngay_thanh_toan OR NEW.so_tien<>OLD.so_tien OR NEW.method<>OLD.method
+    NEW.ngay_thanh_toan<>OLD.ngay_thanh_toan OR NEW.so_tien<>OLD.so_tien OR
+    (NEW.method<>OLD.method AND NOT (
+      OLD.method='CHUA_CHON' AND NEW.method IN ('TIEN_MAT','CHUYEN_KHOAN','THE')
+      AND OLD.status='CHO_THANH_TOAN' AND NEW.status='CHO_THANH_TOAN'
+      AND OLD.payment_code IS NULL AND OLD.qr_created_at IS NULL
+      AND OLD.received_amount IS NULL AND OLD.received_account_number IS NULL AND OLD.received_at IS NULL
+    ))
     OR NEW.tien_phong_ap_dung<>OLD.tien_phong_ap_dung OR NEW.tien_phu_phi_mua_cao_diem<>OLD.tien_phu_phi_mua_cao_diem
     OR NEW.chi_tiet_mua_cao_diem IS NOT OLD.chi_tiet_mua_cao_diem OR NEW.ap_dung_mua_cao_diem<>OLD.ap_dung_mua_cao_diem
     THEN RAISE(ABORT,'Thong tin co dinh cua giao dich khong duoc thay doi') END;
@@ -267,6 +273,8 @@ BEGIN
       (OLD.status='THAT_BAI' AND NEW.status='CHO_THANH_TOAN') OR
       (OLD.status='THANH_CONG' AND NEW.status='HOAN_TIEN'))
     THEN RAISE(ABORT,'Chuyen trang thai thanh toan khong hop le') END;
+  SELECT CASE WHEN NEW.status='THANH_CONG' AND NEW.method='CHUA_CHON'
+    THEN RAISE(ABORT,'Phai chon phuong thuc thanh toan truoc khi xac nhan') END;
   SELECT CASE WHEN NEW.status='THANH_CONG' AND NOT EXISTS(SELECT 1 FROM hoadon WHERE pay_id=OLD.id)
     THEN RAISE(ABORT,'Can co hoa don truoc khi xac nhan thanh toan') END;
   SELECT CASE WHEN NEW.status='THANH_CONG' AND EXISTS(SELECT 1 FROM booking WHERE id=OLD.booking_id AND trang_thai='DA_HUY')

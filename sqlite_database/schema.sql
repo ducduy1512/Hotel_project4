@@ -87,7 +87,8 @@ CREATE TABLE IF NOT EXISTS pay (
     khach_id INTEGER NOT NULL,
     ngay_thanh_toan TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     so_tien NUMERIC NOT NULL CHECK (so_tien >= 0),
-    method TEXT NOT NULL CHECK (method IN ('TIEN_MAT','CHUYEN_KHOAN','THE')),
+    -- CHUA_CHON chi la marker Pay dang cho; khong duoc xem la da nhan tien.
+    method TEXT NOT NULL CHECK (method IN ('TIEN_MAT','CHUYEN_KHOAN','THE','CHUA_CHON')),
     status TEXT NOT NULL DEFAULT 'CHO_THANH_TOAN'
         CHECK (status IN ('CHO_THANH_TOAN','THANH_CONG','THAT_BAI','HOAN_TIEN')),
     -- NULL for legacy refunds whose actual refund date/reason were never stored.
