@@ -156,3 +156,21 @@ python tools/check_data_contract.py --database data/hotel_management.db
 ```
 
 `data_layer/upsert.py` chỉ cho phép Upsert dữ liệu danh mục trong một số bảng được kiểm soát; không dùng thay thế logic Booking, Pay, HoaDon hoặc dữ liệu sử dụng dịch vụ. Hướng dẫn folder, quy trình thay đổi cột và quy tắc phối hợp nhóm nằm tại `docs/DATA_MANAGEMENT_LAYER.md`.
+
+## Quality review và tài liệu bảo vệ
+
+- `docs/QUALITY_REVIEW_GRADE9.md`: kết quả đối chiếu số lượng SQL/API/test, các điểm đã sửa và giới hạn kiểm thử.
+- `docs/MYSQL_RUNTIME_VALIDATION_GUIDE.md`: hướng dẫn xác minh trên MySQL 8.0.16+ thật.
+- `docs/DEFENSE_PREPARATION_DBMS.md`: câu hỏi phản biện về Trigger, Stored Procedure, Function, FOR UPDATE, quan hệ ba ngôi và Data Upsert.
+- `tests/mysql_manual_quality_smoke.sql`: smoke test MySQL cho đặt trùng, Pay sai tiền, cập nhật dịch vụ khi giao dịch đang chờ và timestamp dòng tiền.
+
+Chạy kiểm tra trên runtime SQLite/API:
+
+```bash
+python tools/check_data_contract.py
+python -m pytest -q
+python -m compileall -q database.py api pages data_layer tests
+node --check frontend/app.js
+```
+
+Lưu ý: 65/65 test xác nhận SQLite/API. Muốn tuyên bố MySQL đã được kiểm thử runtime, cần chạy script triển khai và smoke test trong môi trường MySQL 8.0.16+ riêng biệt.
