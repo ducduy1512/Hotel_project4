@@ -76,21 +76,52 @@ def test_customer_can_replace_services_and_admin_sees_same_snapshot(monkeypatch,
         conn.close()
 
 
-def test_pending_payment_is_invalidated_when_customer_changes_services(monkeypatch, tmp_path):
+def test_pending_payment_and_provisional_invoice_are_invalidated_when_customer_changes_services(monkeypatch, tmp_path):
     conn, booking_id = _fresh_db(monkeypatch, tmp_path)
     try:
-        cur = conn.cursor()
-        cur.execute("INSERT INTO pay(booking_id,khach_id,so_tien,method,status,tien_phong_ap_dung,tien_phu_phi_mua_cao_diem,ap_dung_mua_cao_diem) VALUES(?,1,1000000,'CHUYEN_KHOAN','CHO_THANH_TOAN',1000000,0,0)", (booking_id,))
-        conn.commit()
+        # Model the real customer flow: a pending payment request creates both
+        # Pay and its provisional invoice before the customer edits services.
+        cur = conn.cursor(dictionary=True)
+        cur.callproc("sp_tinh_tien_va_tao_hoa_don", [booking_id, "CHUYEN_KHOAN"])
+        created = []
+        for result_cursor in cur.stored_results():
+            created.extend(result_cursor.fetchall())
+            result_cursor.close()
+        assert created and created[0]["pay_id"]
+        old_pay_id = created[0]["pay_id"]
+        assert conn.raw.execute("SELECT COUNT(*) FROM hoadon WHERE pay_id=?", (old_pay_id,)).fetchone()[0] == 1
         cur.close()
+
         options = get_my_booking_services(booking_id, current_user={"khach_id": 1}, db=conn)["options"]
         paid = next(x for x in options if x["loai_dichvu"] == "TUY_CHON")
         update_my_booking_services(
             booking_id, CustomerBookingServicesUpdate(services=[CustomerServiceSelection(dichvu_id=paid["dichvu_id"], so_luong=1)]),
             current_user={"khach_id": 1}, db=conn,
         )
-        status = conn.raw.execute("SELECT status FROM pay WHERE booking_id=?", (booking_id,)).fetchone()[0]
+
+        # The old transfer attempt remains as failed history, while its
+        # provisional invoice is removed because the amount is now obsolete.
+        status = conn.raw.execute("SELECT status FROM pay WHERE id=?", (old_pay_id,)).fetchone()[0]
         assert status == "THAT_BAI"
+        assert conn.raw.execute("SELECT COUNT(*) FROM hoadon WHERE pay_id=?", (old_pay_id,)).fetchone()[0] == 0
+
+        # A fresh payment request must use the updated service snapshot.
+        cur = conn.cursor(dictionary=True)
+        cur.callproc("sp_tinh_tien_va_tao_hoa_don", [booking_id, "CHUYEN_KHOAN"])
+        new_payment = []
+        for result_cursor in cur.stored_results():
+            new_payment.extend(result_cursor.fetchall())
+            result_cursor.close()
+        assert new_payment and new_payment[0]["pay_id"] != old_pay_id
+        invoice = conn.raw.execute("SELECT tong_tien FROM hoadon WHERE pay_id=?", (new_payment[0]["pay_id"],)).fetchone()
+        expected_services = conn.raw.execute(
+            "SELECT COALESCE(SUM(don_gia*so_luong),0) FROM dichvu WHERE booking_id=?", (booking_id,)
+        ).fetchone()[0]
+        expected_room = conn.raw.execute(
+            "SELECT tien_phong_du_kien+tien_phu_phi_mua_cao_diem FROM booking WHERE id=?", (booking_id,)
+        ).fetchone()[0]
+        assert invoice[0] == expected_room + expected_services
+        cur.close()
     finally:
         conn.close()
 
@@ -117,7 +148,7 @@ def test_paid_booking_services_are_immutable(monkeypatch, tmp_path):
         pay_id = cur.lastrowid
         cur.execute("INSERT INTO hoadon(pay_id,tien_phong,tien_phu_phi_mua_cao_diem,tien_dich_vu,tong_tien) VALUES(?,1000000,0,0,1000000)", (pay_id,))
         conn.commit()
-        cur.execute("UPDATE pay SET status='THANH_CONG' WHERE booking_id=?", (booking_id,))
+        cur.execute("UPDATE pay SET status='THANH_CONG', ngay_thanh_toan=CURRENT_TIMESTAMP WHERE booking_id=?", (booking_id,))
         conn.commit()
         cur.close()
         with pytest.raises(HTTPException) as error:

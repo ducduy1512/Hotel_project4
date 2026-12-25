@@ -141,3 +141,9 @@ def test_mysql_deployment_script_keeps_exactly_eight_tables_and_correct_refund_f
     assert "THEN -py.so_tien" not in sql
     assert "THEN -so_tien" not in sql
     assert "THEN py.so_tien ELSE 0 END" in sql
+    # Revenue is dated at manual confirmation of receipt, not at pending-Pay creation.
+    assert "SET status = 'THANH_CONG', ngay_thanh_toan = CURRENT_TIMESTAMP" in sql
+    assert "NEW.ngay_thanh_toan BETWEEN DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 10 SECOND)" in sql
+    sqlite_triggers = (project / "sqlite_database" / "triggers.sql").read_text(encoding="utf-8")
+    assert "NEW.status='THANH_CONG'" in sqlite_triggers
+    assert "julianday(NEW.ngay_thanh_toan) BETWEEN julianday('now','-10 seconds')" in sqlite_triggers

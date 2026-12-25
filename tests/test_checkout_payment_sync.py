@@ -132,6 +132,8 @@ def test_legacy_completed_booking_can_be_billed_once_and_customer_can_choose_met
             db=conn,
         )
         assert confirmed["payment"]["status"] == "THANH_CONG"
+        cursor.execute("SELECT ngay_thanh_toan FROM pay WHERE id=%s", (created["pay_id"],))
+        assert str(cursor.fetchone()["ngay_thanh_toan"]).startswith(date.today().isoformat())
         cursor.execute("SELECT COUNT(*) AS n FROM pay WHERE booking_id=%s", (booking_id,))
         assert cursor.fetchone()["n"] == 1
         cursor.execute("SELECT COUNT(*) AS n FROM hoadon h JOIN pay p ON p.id=h.pay_id WHERE p.booking_id=%s", (booking_id,))
@@ -165,6 +167,8 @@ def test_admin_selects_bank_transfer_and_manual_confirmation_records_receipt(mon
         receipt = cursor.fetchone()
         assert round(float(receipt["received_amount"]), 2) == round(float(confirmed["payment"]["so_tien"]), 2)
         assert receipt["received_at"] is not None
+        cursor.execute("SELECT ngay_thanh_toan FROM pay WHERE id=%s", (pay_id,))
+        assert str(cursor.fetchone()["ngay_thanh_toan"]).startswith(date.today().isoformat())
     finally:
         cursor.close()
         conn.close()

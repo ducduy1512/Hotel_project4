@@ -596,7 +596,11 @@ def get_my_booking_services(
         payments = []
         cursor.execute("SELECT status FROM pay WHERE booking_id=%s", (booking_id,))
         payments = [row["status"] for row in cursor.fetchall()]
-        editable = booking["trang_thai"] in {"CHO_XAC_NHAN", "DANG_O"} and "THANH_CONG" not in payments
+        # Settled or refunded payments have immutable financial documents.
+        # Pending/failed attempts can be invalidated by the update transaction.
+        editable = booking["trang_thai"] in {"CHO_XAC_NHAN", "DANG_O"} and not any(
+            status in {"THANH_CONG", "HOAN_TIEN"} for status in payments
+        )
         return {"booking_id": booking_id, "trang_thai": booking["trang_thai"],
                 "editable": editable, "current_services": current_services,
                 "options": options, "payment_statuses": payments}
@@ -619,13 +623,22 @@ def update_my_booking_services(
     cursor = db.cursor(dictionary=True)
     try:
         db.start_transaction()
-        booking = _assert_booking_owner(cursor, booking_id, current_user["khach_id"])
+        # Lock the parent Booking first so a concurrent payment confirmation
+        # cannot race with a service edit. SQLite maps FOR UPDATE to its
+        # BEGIN IMMEDIATE write lock through the database adapter.
+        cursor.execute(
+            "SELECT id, trang_thai FROM booking WHERE id=%s AND khach_id=%s FOR UPDATE",
+            (booking_id, current_user["khach_id"]),
+        )
+        booking = cursor.fetchone()
+        if booking is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy Booking của tài khoản này.")
         if booking["trang_thai"] not in {"CHO_XAC_NHAN", "DANG_O"}:
             raise HTTPException(status_code=409, detail="Chỉ được chỉnh sửa dịch vụ khi Booking đang chờ xác nhận hoặc đang ở.")
-        cursor.execute("SELECT id, status FROM pay WHERE booking_id=%s", (booking_id,))
+        cursor.execute("SELECT id, status FROM pay WHERE booking_id=%s FOR UPDATE", (booking_id,))
         payments = cursor.fetchall()
-        if any(row["status"] == "THANH_CONG" for row in payments):
-            raise HTTPException(status_code=409, detail="Booking đã có thanh toán thành công. Không thể sửa hóa đơn đã thanh toán; vui lòng liên hệ lễ tân để lập khoản thu bổ sung.")
+        if any(row["status"] in {"THANH_CONG", "HOAN_TIEN"} for row in payments):
+            raise HTTPException(status_code=409, detail="Booking đã có giao dịch thanh toán/hoàn tiền. Hóa đơn lịch sử phải được giữ nguyên; vui lòng liên hệ lễ tân để lập khoản thu bổ sung.")
         cursor.execute("SELECT phong_id FROM booking WHERE id=%s", (booking_id,))
         room_id = cursor.fetchone()["phong_id"]
         selected_ids = [item.dichvu_id for item in data.services]
@@ -643,8 +656,23 @@ def update_my_booking_services(
             if source is None:
                 raise HTTPException(status_code=422, detail=f"Dịch vụ #{item.dichvu_id} không còn khả dụng cho phòng này.")
             selected.append((source, item.so_luong))
-        # Pending QR/invoice snapshots are invalidated before the quote changes.
-        cursor.execute("UPDATE pay SET status='THAT_BAI' WHERE booking_id=%s AND status='CHO_THANH_TOAN'", (booking_id,))
+        # A pending Pay may already have a provisional invoice. Remove only
+        # invoices belonging to unsettled attempts (the invoice DELETE trigger
+        # independently rejects settled/refunded documents), then retain the
+        # Pay attempt as failed before changing the service quote. All steps
+        # share this transaction, so a later validation error restores them.
+        cursor.execute(
+            """DELETE FROM hoadon
+               WHERE pay_id IN (
+                   SELECT id FROM pay
+                   WHERE booking_id=%s AND status IN ('CHO_THANH_TOAN','THAT_BAI')
+               )""",
+            (booking_id,),
+        )
+        cursor.execute(
+            "UPDATE pay SET status='THAT_BAI' WHERE booking_id=%s AND status='CHO_THANH_TOAN'",
+            (booking_id,),
+        )
         cursor.execute("DELETE FROM dichvu WHERE booking_id=%s", (booking_id,))
         for source, quantity in selected:
             cursor.execute("""INSERT INTO dichvu

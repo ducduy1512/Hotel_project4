@@ -873,7 +873,10 @@ def _call_procedure(conn, name, args, dictionary):
             if not p: _raise("Giao dich thanh toan khong ton tai")
             if p["status"]!="CHO_THANH_TOAN": _raise("Chi xac nhan giao dich dang CHO_THANH_TOAN")
             if p["method"]=="CHUA_CHON": _raise("Phai chon phuong thuc thanh toan truoc khi xac nhan")
-            conn.raw.execute("UPDATE pay SET status='THANH_CONG' WHERE id=?",(pid,))
+            conn.raw.execute(
+                "UPDATE pay SET status='THANH_CONG', ngay_thanh_toan=CURRENT_TIMESTAMP WHERE id=?",
+                (pid,),
+            )
             result_sets=[_rows(conn,"""SELECT py.id AS pay_id,py.booking_id,py.so_tien,py.method,py.status AS trang_thai_thanh_toan,
                 b.trang_thai AS trang_thai_booking,hd.id AS hoadon_id,hd.tong_tien FROM pay py JOIN booking b ON b.id=py.booking_id
                 LEFT JOIN hoadon hd ON hd.pay_id=py.id WHERE py.id=?""",(pid,))]

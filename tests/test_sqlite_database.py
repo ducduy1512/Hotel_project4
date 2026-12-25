@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
+
 import database
 
 
@@ -71,6 +73,22 @@ def test_business_flow_create_booking_payment_invoice(monkeypatch, tmp_path):
             result.close()
         booking_id = created[0]["booking_id"]
 
+        # Direct SQL must not be able to create a Pay whose amount differs
+        # from the server-side room + peak-fee + service calculation.
+        with pytest.raises(sqlite3.IntegrityError, match="So tien Pay phai bang"):
+            cursor.execute(
+                """INSERT INTO pay
+                   (booking_id,khach_id,so_tien,method,status,tien_phong_ap_dung,
+                    tien_phu_phi_mua_cao_diem,ap_dung_mua_cao_diem,chi_tiet_mua_cao_diem)
+                   SELECT b.id,b.khach_id,
+                          b.tien_phong_du_kien+b.tien_phu_phi_mua_cao_diem+
+                          COALESCE((SELECT SUM(d.don_gia*d.so_luong) FROM dichvu d WHERE d.booking_id=b.id),0)+1,
+                          'CHUYEN_KHOAN','CHO_THANH_TOAN',b.tien_phong_du_kien,
+                          b.tien_phu_phi_mua_cao_diem,b.ap_dung_mua_cao_diem,b.chi_tiet_mua_cao_diem
+                   FROM booking b WHERE b.id=?""",
+                (booking_id,),
+            )
+
         cursor.callproc("sp_tinh_tien_va_tao_hoa_don", [booking_id, "CHUYEN_KHOAN"])
         created_payment = []
         for result in cursor.stored_results():
@@ -83,10 +101,48 @@ def test_business_flow_create_booking_payment_invoice(monkeypatch, tmp_path):
         invoice = cursor.fetchone()
         assert invoice is not None
 
-        cursor.execute("UPDATE pay SET status='THANH_CONG' WHERE id=?", (pay_id,))
+        cursor.execute("UPDATE pay SET status='THANH_CONG', ngay_thanh_toan=CURRENT_TIMESTAMP WHERE id=?", (pay_id,))
         conn.commit()
         cursor.execute("SELECT trang_thai FROM booking WHERE id=?", (booking_id,))
         assert cursor.fetchone()["trang_thai"] == "DA_XAC_NHAN"
+
+        # A Pay created earlier as CHO_THANH_TOAN must move its cash-in date
+        # to the later Admin confirmation time, not remain on the request date.
+        cursor.callproc("sp_tao_booking", [room_id, customer_id, "2027-02-20", "2027-02-22"])
+        second_booking_rows = []
+        for result in cursor.stored_results():
+            second_booking_rows.extend(result.fetchall())
+            result.close()
+        second_booking_id = second_booking_rows[0]["booking_id"]
+        cursor.execute(
+            """INSERT INTO pay
+               (booking_id,khach_id,ngay_thanh_toan,so_tien,method,status,
+                tien_phong_ap_dung,tien_phu_phi_mua_cao_diem,ap_dung_mua_cao_diem,chi_tiet_mua_cao_diem)
+               SELECT b.id,b.khach_id,'2020-01-01 00:00:00',
+                      b.tien_phong_du_kien+b.tien_phu_phi_mua_cao_diem+
+                      COALESCE((SELECT SUM(d.don_gia*d.so_luong) FROM dichvu d WHERE d.booking_id=b.id),0),
+                      'CHUYEN_KHOAN','CHO_THANH_TOAN',b.tien_phong_du_kien,
+                      b.tien_phu_phi_mua_cao_diem,b.ap_dung_mua_cao_diem,b.chi_tiet_mua_cao_diem
+               FROM booking b WHERE b.id=?""",
+            (second_booking_id,),
+        )
+        second_pay_id = cursor.lastrowid
+        cursor.execute(
+            """INSERT INTO hoadon(pay_id,tien_phong,tien_phu_phi_mua_cao_diem,tien_dich_vu,tong_tien)
+               SELECT py.id,b.tien_phong_du_kien,b.tien_phu_phi_mua_cao_diem,
+                      COALESCE((SELECT SUM(d.don_gia*d.so_luong) FROM dichvu d WHERE d.booking_id=b.id),0),
+                      py.so_tien
+               FROM pay py JOIN booking b ON b.id=py.booking_id WHERE py.id=?""",
+            (second_pay_id,),
+        )
+        cursor.callproc("sp_xac_nhan_thanh_toan", [second_pay_id])
+        for result in cursor.stored_results():
+            result.fetchall()
+            result.close()
+        cursor.execute("SELECT ngay_thanh_toan,status FROM pay WHERE id=?", (second_pay_id,))
+        confirmed = cursor.fetchone()
+        assert confirmed["status"] == "THANH_CONG"
+        assert str(confirmed["ngay_thanh_toan"]).startswith(__import__("datetime").date.today().isoformat())
     finally:
         cursor.close()
         conn.close()

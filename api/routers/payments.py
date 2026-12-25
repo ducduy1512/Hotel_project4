@@ -429,10 +429,19 @@ def update_payment(payment_id: int, data: PaymentUpdate, db=Depends(get_db)):
                     (new_status, refund_reason, payment_id),
                 )
             else:
-                cursor.execute(
-                    "UPDATE pay SET status = %s WHERE id = %s",
-                    (new_status, payment_id),
-                )
+                if new_status == "THANH_CONG":
+                    # Revenue reports use ngay_thanh_toan as the actual receipt
+                    # event date, so refresh it at manual confirmation rather
+                    # than retaining the earlier pending-request timestamp.
+                    cursor.execute(
+                        "UPDATE pay SET status = %s, ngay_thanh_toan = CURRENT_TIMESTAMP WHERE id = %s",
+                        (new_status, payment_id),
+                    )
+                else:
+                    cursor.execute(
+                        "UPDATE pay SET status = %s WHERE id = %s",
+                        (new_status, payment_id),
+                    )
                 if new_status == "THANH_CONG" and new_method == "CHUYEN_KHOAN":
                     # Admin's explicit success confirmation is the manual bank
                     # reconciliation event. Record receipt amount/time, never auto-pay.
