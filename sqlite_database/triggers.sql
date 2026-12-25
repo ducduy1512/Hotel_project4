@@ -244,7 +244,11 @@ CREATE TRIGGER IF NOT EXISTS trg_pay_bu_validate
 BEFORE UPDATE ON pay
 BEGIN
   SELECT CASE WHEN NEW.booking_id<>OLD.booking_id OR NEW.khach_id<>OLD.khach_id OR
-    NEW.ngay_thanh_toan<>OLD.ngay_thanh_toan OR NEW.so_tien<>OLD.so_tien OR
+    (NEW.ngay_thanh_toan IS NOT OLD.ngay_thanh_toan AND NOT (
+      OLD.status='CHO_THANH_TOAN' AND NEW.status='THANH_CONG'
+      AND julianday(NEW.ngay_thanh_toan) BETWEEN julianday('now','-10 seconds')
+                                             AND julianday('now','+10 seconds')
+    )) OR NEW.so_tien<>OLD.so_tien OR
     (NEW.method<>OLD.method AND NOT (
       OLD.method='CHUA_CHON' AND NEW.method IN ('TIEN_MAT','CHUYEN_KHOAN','THE')
       AND OLD.status='CHO_THANH_TOAN' AND NEW.status='CHO_THANH_TOAN'

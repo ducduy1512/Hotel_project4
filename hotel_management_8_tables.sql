@@ -1160,7 +1160,12 @@ CREATE TRIGGER `trg_pay_before_update` BEFORE UPDATE ON `pay` FOR EACH ROW BEGIN
 
     IF NEW.booking_id <> OLD.booking_id
        OR NEW.khach_id <> OLD.khach_id
-       OR NEW.ngay_thanh_toan <> OLD.ngay_thanh_toan
+       OR (NEW.ngay_thanh_toan <> OLD.ngay_thanh_toan AND NOT (
+            OLD.status = 'CHO_THANH_TOAN'
+            AND NEW.status = 'THANH_CONG'
+            AND NEW.ngay_thanh_toan BETWEEN DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 10 SECOND)
+                                        AND DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 10 SECOND)
+       ))
        OR NEW.so_tien <> OLD.so_tien
        OR (NEW.method <> OLD.method AND NOT (
             OLD.method = 'CHUA_CHON'
@@ -2426,7 +2431,11 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Phai chon phuong thuc thanh toan truoc khi xac nhan';
     END IF;
 
-    UPDATE pay SET status = 'THANH_CONG' WHERE id = p_pay_id;
+    -- The cash-in date is the actual Admin confirmation time, not the time
+    -- the pending Pay row / provisional invoice was first created.
+    UPDATE pay
+    SET status = 'THANH_CONG', ngay_thanh_toan = CURRENT_TIMESTAMP
+    WHERE id = p_pay_id;
     COMMIT;
 
     SELECT py.id AS pay_id, py.booking_id, py.so_tien, py.method,
