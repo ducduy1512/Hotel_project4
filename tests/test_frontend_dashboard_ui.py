@@ -59,4 +59,4 @@ def test_existing_admin_revenue_booking_search_is_preserved():
 
 
 def test_frontend_asset_version_was_bumped_for_browser_cache_refresh():
-    assert "booking-actions-20261223-02" in HTML
+    assert "customer-booking-total-admin-actions-row-20261226-05" in HTML

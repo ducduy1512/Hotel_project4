@@ -219,4 +219,4 @@ def test_front_desk_ui_supports_pay_later_and_status_actions():
     assert 'data-action="confirm"' in js
     assert 'data-action="check-in"' in js
     assert 'data-action="check-out"' in js
-    assert "booking-actions-20261223-02" in html
+    assert "customer-booking-total-admin-actions-row-20261226-05" in html

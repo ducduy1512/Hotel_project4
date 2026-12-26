@@ -21,3 +21,17 @@ def test_customer_booking_list_returns_service_total(monkeypatch, tmp_path):
         assert booking["so_dich_vu"] == 4
     finally:
         conn.close()
+
+
+def test_customer_booking_total_is_full_width_and_visually_emphasized():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "frontend" / "app.js").read_text(encoding="utf-8")
+    css = (root / "frontend" / "styles.css").read_text(encoding="utf-8")
+    assert 'class="booking-cost-total"' in js
+    assert "grid-column: 1 / -1" in css
+    assert "#my-bookings .booking-cost-total p b" in css
+    assert "font: 800 23px/1.2 Manrope" in css
+    assert "#1268aa" in css
+

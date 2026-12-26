@@ -35,7 +35,7 @@ from api.routers import (
 )
 
 DATABASE_NAME = Path(DB_CONFIG["database"]).name
-FRONTEND_BUILD = "booking-actions-20261223-02"
+FRONTEND_BUILD = "customer-booking-total-admin-actions-row-20261226-05"
 initialize_database()
 REQUIRED_ERD_TABLES = {
     "loaiphong", "phong", "khach", "booking",

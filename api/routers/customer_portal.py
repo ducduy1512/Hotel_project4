@@ -757,6 +757,13 @@ def request_booking_payment(
     current_user=Depends(require_customer),
     db=Depends(get_db),
 ):
+    """Select a real payment method and persist it for the Admin reconciliation screen.
+
+    A pending Pay may already exist with CHUA_CHON (for example, one created at
+    checkout). That branch must explicitly commit the method selection. A new
+    Pay is still delegated to the MySQL Stored Procedure / SQLite adapter, which
+    owns its own transaction.
+    """
     if data.method not in PAYMENT_METHODS:
         raise HTTPException(status_code=422, detail=f"Phương thức hợp lệ: {sorted(PAYMENT_METHODS)}")
     if data.method == "CHUYEN_KHOAN":
@@ -764,12 +771,15 @@ def request_booking_payment(
             get_qr_config()
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     cursor = db.cursor(dictionary=True)
     try:
         booking = _assert_booking_owner(cursor, booking_id, current_user["khach_id"])
         if booking["trang_thai"] not in ("DA_XAC_NHAN", "DANG_O", "HOAN_THANH"):
             raise HTTPException(status_code=409, detail="Booking cần được khách sạn xác nhận trước khi yêu cầu thanh toán.")
-        # Nếu đã có hóa đơn cho lần thanh toán đang chờ/thành công, không tạo trùng.
+
+        # Reuse the one active Pay if it already has an invoice. This commonly
+        # happens after Admin checks out a guest and pre-creates CHUA_CHON.
         cursor.execute(
             """SELECT h.id AS hoa_don_id, py.id AS pay_id, py.status, py.method,
                       h.tien_phong, h.tien_phu_phi_mua_cao_diem, h.tien_dich_vu, h.tong_tien, h.ngay_lap,
@@ -782,39 +792,60 @@ def request_booking_payment(
         )
         existing = cursor.fetchone()
         if existing:
-            if existing.get("hoa_don_id"):
-                # A front-desk checkout may pre-create the pending Pay + invoice
-                # with CHUA_CHON. The customer can choose the real method once.
-                if existing.get("method") == "CHUA_CHON" and existing.get("status") == "CHO_THANH_TOAN":
-                    cursor.execute(
-                        "UPDATE pay SET method=%s WHERE id=%s AND method='CHUA_CHON' AND status='CHO_THANH_TOAN'",
-                        (data.method, existing["pay_id"]),
-                    )
-                    cursor.execute(
-                        "SELECT method, status FROM pay WHERE id=%s",
-                        (existing["pay_id"],),
-                    )
-                    selected = cursor.fetchone()
-                    if not selected or selected["method"] != data.method:
-                        raise HTTPException(status_code=409, detail="Không thể chọn phương thức cho giao dịch hiện tại.")
-                    existing["method"] = selected["method"]
-                elif existing.get("method") != data.method:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=(
-                            f"Booking đã có giao dịch bằng phương thức {existing.get('method')}. "
-                            "Không thể đổi phương thức khi giao dịch đang chờ hoặc đã thanh toán."
-                        ),
-                    )
-                return {
-                    "success": True,
-                    "message": "Đã sử dụng hóa đơn hiện tại cho phương thức thanh toán đã chọn.",
-                    "invoice": existing,
-                    "qr_available": data.method == "CHUYEN_KHOAN",
-                }
-            raise HTTPException(status_code=409, detail="Giao dịch đang tồn tại nhưng chưa có hóa đơn. Vui lòng liên hệ lễ tân.")
+            if not existing.get("hoa_don_id"):
+                raise HTTPException(status_code=409, detail="Giao dịch đang tồn tại nhưng chưa có hóa đơn. Vui lòng liên hệ lễ tân.")
 
-        # Procedure tự quản lý transaction; không bao bởi transaction khác.
+            # Lock parent Booking then Pay before selecting/changing the method.
+            # SQLite adapter removes FOR UPDATE and obtains BEGIN IMMEDIATE.
+            db.start_transaction()
+            cursor.execute(
+                "SELECT id FROM booking WHERE id=%s AND khach_id=%s FOR UPDATE",
+                (booking_id, current_user["khach_id"]),
+            )
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Không tìm thấy Booking của tài khoản này.")
+            cursor.execute(
+                "SELECT id, status, method FROM pay WHERE id=%s AND booking_id=%s FOR UPDATE",
+                (existing["pay_id"], booking_id),
+            )
+            locked_pay = cursor.fetchone()
+            if locked_pay is None or locked_pay["status"] not in ("CHO_THANH_TOAN", "THANH_CONG"):
+                raise HTTPException(status_code=409, detail="Giao dịch đã thay đổi trạng thái. Vui lòng tải lại Booking.")
+            if locked_pay["status"] == "THANH_CONG" and locked_pay["method"] != data.method:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Booking đã được thanh toán bằng phương thức {locked_pay['method']}; không thể đổi phương thức.",
+                )
+            if locked_pay["method"] == "CHUA_CHON" and locked_pay["status"] == "CHO_THANH_TOAN":
+                cursor.execute(
+                    "UPDATE pay SET method=%s WHERE id=%s AND method='CHUA_CHON' AND status='CHO_THANH_TOAN'",
+                    (data.method, existing["pay_id"]),
+                )
+                if cursor.rowcount != 1:
+                    raise HTTPException(status_code=409, detail="Không thể lưu phương thức thanh toán cho giao dịch hiện tại.")
+            elif locked_pay["method"] != data.method:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Booking đã có giao dịch bằng phương thức {locked_pay['method']}. "
+                        "Không thể đổi phương thức khi giao dịch đang chờ hoặc đã thanh toán."
+                    ),
+                )
+
+            # Critical: persist the selection before returning success. Without
+            # this commit, SQLite rolls it back on connection close and Admin
+            # still sees CHUA_CHON; MySQL connections likewise need an explicit commit.
+            db.commit()
+            existing["method"] = data.method
+            return {
+                "success": True,
+                "message": "Đã lưu phương thức thanh toán cho hóa đơn hiện tại. Admin sẽ thấy đúng phương thức này để đối soát.",
+                "invoice": existing,
+                "qr_available": data.method == "CHUYEN_KHOAN",
+            }
+
+        # No active Pay exists: the Stored Procedure / SQLite adapter owns the
+        # transaction for creating the Pay + Invoice pair.
         cursor.callproc("sp_tinh_tien_va_tao_hoa_don", [booking_id, data.method])
         rows = _read_procedure_rows(cursor)
         procedure_result = rows[0] if rows else {}
@@ -824,7 +855,7 @@ def request_booking_payment(
             row = cursor.fetchone()
             pay_id = row["id"] if row else None
         if not pay_id:
-            raise HTTPException(status_code=500, detail="Không lấy được mã giao dịch vừa tạo.")
+            raise HTTPException(status_code=500, detail="Đã tạo yêu cầu thanh toán nhưng không lấy được mã Pay.")
         cursor.execute(
             """SELECT h.id AS hoa_don_id, h.pay_id, h.tien_phong, h.tien_phu_phi_mua_cao_diem,
                       h.tien_dich_vu, h.tong_tien, h.ngay_lap, py.status, py.method,
@@ -841,15 +872,20 @@ def request_booking_payment(
             "message": (
                 "Đã tạo giao dịch và hóa đơn. Hãy quét QR, chuyển đúng số tiền và giữ nguyên nội dung chuyển khoản."
                 if data.method == "CHUYEN_KHOAN"
-                else "Đã tạo yêu cầu thanh toán. Giao dịch đang chờ khách sạn xác nhận."
+                else "Đã tạo yêu cầu thanh toán bằng phương thức đã chọn. Giao dịch đang chờ Admin xác nhận đã nhận tiền."
             ),
             "invoice": invoice,
             "qr_available": data.method == "CHUYEN_KHOAN",
         }
     except HTTPException:
+        db.rollback()
         raise
     except Error as exc:
-        raise HTTPException(status_code=409, detail=f"Không thể tạo yêu cầu thanh toán: {exc}") from exc
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"Không thể tạo/lưu yêu cầu thanh toán: {exc}") from exc
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Không thể hoàn tất yêu cầu thanh toán: {exc}") from exc
     finally:
         cursor.close()
 
