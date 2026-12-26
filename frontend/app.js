@@ -1,4 +1,4 @@
-const UI_BUILD = 'booking-actions-20261223-02';
+const UI_BUILD = 'customer-booking-total-admin-actions-row-20261226-05';
 console.info('[Hotel Management] Frontend build:', UI_BUILD);
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => [...r.querySelectorAll(s)];
@@ -118,38 +118,84 @@ function miniTable(rows,cols){if(!rows.length)return '<div class="empty">Chưa c
 
 function valFmt(key,v){if(key.includes('tien')||key==='don_gia'||key==='gia_co_ban'||key==='so_tien')return money(v);if(key.includes('ngay'))return dateText(v);if(key==='method')return esc(({CHUA_CHON:'Chưa chọn',TIEN_MAT:'Tiền mặt',CHUYEN_KHOAN:'Chuyển khoản',THE:'Thẻ'})[v]||v);if(key==='trang_thai'||key==='status')return badge(v);if(key==='he_so_gia')return `${Math.round(Number(v)*100)}%`;if(key==='loai_dichvu')return v==='MAC_DINH'?'Mặc định miễn phí':v==='TUY_CHON'?'Bổ sung tính phí':esc(v);if(key==='pham_vi')return v==='DANH_MUC_CHUNG'?'Danh mục dùng chung':v==='PHONG'?'Theo phòng':esc(v);if(key==='nhom_dich_vu'){const m={AN_SANG:'Ăn sáng',GIUONG_PHU:'Giường phụ',GIAT_UI:'Giặt ủi',MINIBAR:'Minibar',DUA_DON:'Đưa đón sân bay',TRANG_TRI:'Trang trí',DO_DUNG:'Đồ dùng phòng',KHAC:'Khác'};return esc(m[v]||v);}if(key==='dang_hoat_dong')return Number(v)?'<span class="badge green">Đang kinh doanh</span>':'<span class="badge red">Ngừng cung cấp</span>';return esc(v);}
 async function listPage(key){const conf=cfg[key],c=$('#content');c.innerHTML=`<div class="page-heading"><div><div class="eyebrow">MANAGEMENT</div><h1>${conf.title}</h1><p>${key==='peak-seasons'?'Thiết lập khoảng ngày cao điểm cho tất cả phòng; mỗi phòng giữ mức phụ thu riêng và khách sẽ thấy giá trước khi đặt.':'Theo dõi, tìm kiếm và quản lý dữ liệu trên hệ thống.'}</p></div><div class="heading-actions">${key==='invoices'?'<button class="btn btn-primary" id="new-invoice">＋ Lập hóa đơn</button>':key==='payments'?'<button class="btn btn-primary" id="new-invoice">＋ Tạo Pay / hóa đơn</button>':key==='services'?'<button class="btn btn-primary" id="new-service">＋ Thêm dịch vụ</button>':key==='peak-seasons'?'<button class="btn btn-primary" id="create">＋ Tạo mùa cho tất cả phòng</button>':key==='bookings'?'<button class="btn btn-primary" id="front-desk-booking">＋ Đặt phòng tại quầy</button>':`<button class="btn btn-primary" id="create">＋ Thêm ${conf.singular}</button>`}</div></div><div class="table-panel"><div class="toolbar" style="padding:15px 16px 0"><div class="search-wrap"><input class="search-input" id="search" placeholder="Tìm trong danh sách…"></div><button class="btn btn-outline btn-sm" id="refresh">↻ Làm mới</button></div><div id="table-area" class="loading-line">Đang tải danh sách…</div><div class="table-foot" id="table-count"></div></div>`;$('#refresh').onclick=()=>listPage(key);$('#search').oninput=()=>renderTable(key);if(key==='invoices')$('#new-invoice').onclick=()=>invoiceCreate();else if(key==='payments'){$('#new-invoice').onclick=()=>invoiceCreate();}else if(key==='services')$('#new-service').onclick=()=>openForm(key);else if(key==='peak-seasons')$('#create').onclick=()=>openPeakSeasonBulkForm();else if(key==='bookings')$('#front-desk-booking').onclick=()=>frontDeskBookingCreate();else $('#create').onclick=()=>openForm(key);try{let data=await api(conf.endpoint);if(key==='payments')data=data.payments||[];if(key==='invoices')data=data.invoices||[];state.cache[key]=data;state.rows=data;renderTable(key);}catch(e){$('#table-area').innerHTML=`<div class="empty">Không tải được dữ liệu: ${esc(e.message)}</div>`;}}
-function renderTable(key){const conf=cfg[key],area=$('#table-area');if(!area)return;const q=($('#search')?.value||'').toLowerCase();const rows=(state.cache[key]||[]).filter(r=>!q||Object.values(r).some(v=>String(v??'').toLowerCase().includes(q)));if(!rows.length){area.innerHTML='<div class="empty">Không có dữ liệu phù hợp.</div>';$('#table-count').textContent='0 bản ghi';return;}const columns=conf.columns;area.innerHTML=`<div class="table-scroll"><table><thead><tr>${columns.map(x=>`<th>${x[1]}</th>`).join('')}<th>Thao tác</th></tr></thead><tbody>${rows.map(r=>`<tr>${columns.map(([k])=>`<td>${valFmt(k,r[k])}</td>`).join('')}<td><div class="actions ${key==='bookings'?'actions-booking':''}">${key==='bookings'?bookingActions(r):key==='payments'?paymentActions(r):key==='invoices'?'<button class="btn btn-outline btn-sm" data-view="'+r.id+'">Chi tiết</button>':key==='room-types'?`<button class="btn btn-success btn-sm" data-room-type-services="${r.id}">Dịch vụ mặc định</button><button class="btn btn-outline btn-sm" data-edit="${r[conf.id]}">Sửa</button><button class="btn btn-danger btn-sm" data-delete="${r[conf.id]}">Xóa</button>`:`<button class="btn btn-outline btn-sm" data-edit="${r[conf.id]}">Sửa</button><button class="btn btn-danger btn-sm" data-delete="${r[conf.id]}">Xóa</button>`}</div></td></tr>`).join('')}</tbody></table></div>`;$('#table-count').textContent=`Hiển thị ${rows.length} / ${(state.cache[key]||[]).length} bản ghi`;$$('[data-edit]',area).forEach(b=>b.onclick=()=>openForm(key,rows.find(x=>String(x[conf.id])===b.dataset.edit)));$$('[data-delete]',area).forEach(b=>b.onclick=()=>removeRecord(key,b.dataset.delete));$$('[data-action]',area).forEach(b=>b.onclick=()=>bookingAction(b.dataset.action,b.dataset.id));$$('[data-status]',area).forEach(b=>b.onclick=()=>editPaymentStatus(rows.find(x=>String(x.id)===b.dataset.id)));$$('[data-view]',area).forEach(b=>b.onclick=()=>viewInvoice(b.dataset.view));$$('[data-booking-view]',area).forEach(b=>b.onclick=()=>viewBooking(b.dataset.bookingView));$$('[data-booking-edit]',area).forEach(b=>b.onclick=()=>openForm('bookings',rows.find(x=>String(x.id)===b.dataset.bookingEdit)));$$('[data-booking-services-edit]',area).forEach(b=>b.onclick=()=>editAdminBookingServices(Number(b.dataset.bookingServicesEdit)));$$('[data-payment-delete]',area).forEach(b=>b.onclick=()=>deletePayment(b.dataset.paymentDelete));$$('[data-room-type-services]',area).forEach(b=>b.onclick=()=>openRoomTypeServices(b.dataset.roomTypeServices));}
+function renderBookingTableRows(rows, columns){
+ return rows.map(r=>{
+  const id=esc(r.id??r.booking_id);
+  const cells=columns.map(([key])=>`<td>${valFmt(key,r[key])}</td>`).join('');
+  const actions=bookingActions(r);
+  return `<tr class="booking-data-row" data-booking-row="${id}">${cells}</tr>
+  <tr class="booking-actions-row" data-booking-actions-row="${id}">
+   <td colspan="${columns.length}">
+    <div class="booking-action-strip">
+     <span class="booking-action-caption">Thao tác <strong>#${id}</strong></span>
+     <div class="actions actions-booking">${actions}</div>
+    </div>
+   </td>
+  </tr>`;
+ }).join('');
+}
+function renderTable(key){
+ const conf=cfg[key],area=$('#table-area');
+ if(!area)return;
+ const q=($('#search')?.value||'').toLowerCase();
+ const rows=(state.cache[key]||[]).filter(r=>!q||Object.values(r).some(v=>String(v??'').toLowerCase().includes(q)));
+ if(!rows.length){area.innerHTML='<div class="empty">Không có dữ liệu phù hợp.</div>';$('#table-count').textContent='0 bản ghi';return;}
+ const columns=conf.columns;
+ const isBookings=key==='bookings';
+ const headers=columns.map(x=>`<th>${x[1]}</th>`).join('')+(isBookings?'':'<th>Thao tác</th>');
+ const body=isBookings
+  ? renderBookingTableRows(rows,columns)
+  : rows.map(r=>`<tr>${columns.map(([k])=>`<td>${valFmt(k,r[k])}</td>`).join('')}<td><div class="actions">${key==='payments'?paymentActions(r):key==='invoices'?'<button class="btn btn-outline btn-sm" data-view="'+r.id+'">Chi tiết</button>':key==='room-types'?`<button class="btn btn-success btn-sm" data-room-type-services="${r.id}">Dịch vụ mặc định</button><button class="btn btn-outline btn-sm" data-edit="${r[conf.id]}">Sửa</button><button class="btn btn-danger btn-sm" data-delete="${r[conf.id]}">Xóa</button>`:`<button class="btn btn-outline btn-sm" data-edit="${r[conf.id]}">Sửa</button><button class="btn btn-danger btn-sm" data-delete="${r[conf.id]}">Xóa</button>`}</div></td></tr>`).join('');
+ area.innerHTML=`<div class="table-scroll ${isBookings?'booking-table-scroll':''}"><table class="${isBookings?'booking-table':''}"><thead><tr>${headers}</tr></thead><tbody>${body}</tbody></table></div>`;
+ $('#table-count').textContent=`Hiển thị ${rows.length} / ${(state.cache[key]||[]).length} bản ghi`;
+ $$('[data-edit]',area).forEach(b=>b.onclick=()=>openForm(key,rows.find(x=>String(x[conf.id])===b.dataset.edit)));
+ $$('[data-delete]',area).forEach(b=>b.onclick=()=>removeRecord(key,b.dataset.delete));
+ $$('[data-action]',area).forEach(b=>b.onclick=()=>bookingAction(b.dataset.action,b.dataset.id));
+ $$('[data-status]',area).forEach(b=>b.onclick=()=>editPaymentStatus(rows.find(x=>String(x.id)===b.dataset.id)));
+ $$('[data-view]',area).forEach(b=>b.onclick=()=>viewInvoice(b.dataset.view));
+ $$('[data-booking-view]',area).forEach(b=>b.onclick=()=>viewBooking(b.dataset.bookingView));
+ $$('[data-booking-edit]',area).forEach(b=>b.onclick=()=>openForm('bookings',rows.find(x=>String(x.id)===b.dataset.bookingEdit)));
+ $$('[data-booking-services-edit]',area).forEach(b=>b.onclick=()=>editAdminBookingServices(Number(b.dataset.bookingServicesEdit)));
+ $$('[data-payment-delete]',area).forEach(b=>b.onclick=()=>deletePayment(b.dataset.paymentDelete));
+ $$('[data-room-type-services]',area).forEach(b=>b.onclick=()=>openRoomTypeServices(b.dataset.roomTypeServices));
+}
 function normalizeBookingStatus(value){
  const raw=String(value??'').trim().toUpperCase();
  const unaccented=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[Đđ]/g,'D');
  const key=unaccented.replace(/[\s-]+/g,'_');
+ const compact=key.replaceAll('_','');
  const aliases={
-  'CHO_XAC_NHAN':'CHO_XAC_NHAN','DA_XAC_NHAN':'DA_XAC_NHAN',
-  'DANG_O':'DANG_O','DANG_LUU_TRU':'DANG_O','DANG_SU_DUNG':'DANG_O',
-  'HOAN_THANH':'HOAN_THANH','DA_HUY':'DA_HUY'
+  'CHO_XAC_NHAN':'CHO_XAC_NHAN','CHOXACNHAN':'CHO_XAC_NHAN','PENDING_CONFIRMATION':'CHO_XAC_NHAN',
+  'DA_XAC_NHAN':'DA_XAC_NHAN','DAXACNHAN':'DA_XAC_NHAN','CONFIRMED':'DA_XAC_NHAN',
+  'DANG_O':'DANG_O','DANGO':'DANG_O','DANG_LUU_TRU':'DANG_O','DANGLUUTRU':'DANG_O','DANG_SU_DUNG':'DANG_O',
+  'HOAN_THANH':'HOAN_THANH','HOANTHANH':'HOAN_THANH','COMPLETED':'HOAN_THANH',
+  'DA_HUY':'DA_HUY','DAHUY':'DA_HUY','CANCELLED':'DA_HUY'
  };
- return aliases[key]||key;
+ return aliases[key]||aliases[compact]||key;
 }
 function bookingActions(r){
- const status=normalizeBookingStatus(r.trang_thai);
- const id=esc(r.id);
+ // Accept the canonical API field and compatible aliases so a status label
+ // cannot suppress its corresponding Admin action.
+ const status=normalizeBookingStatus(r.trang_thai??r.booking_trang_thai??r.booking_status??r.status);
+ const id=esc(r.id??r.booking_id);
  const a=[`<button class="btn btn-outline btn-sm" data-booking-view="${id}">Chi tiết</button>`];
  const activePay=Number(r.so_pay_dang_hoat_dong||0)>0;
  const lastPayment=String(r.trang_thai_thanh_toan||'').trim().toUpperCase();
  if(status==='CHO_XAC_NHAN'){
+  // Put the state transition first so it remains visible at narrow table widths.
+  a.push(`<button class="btn btn-success btn-sm" data-action="confirm" data-id="${id}" title="Xác nhận Booking và chuyển sang ĐÃ XÁC NHẬN">Xác nhận</button>`);
   a.push(`<button class="btn btn-outline btn-sm" data-booking-edit="${id}">Sửa</button>`);
   a.push(`<button class="btn btn-outline btn-sm" data-booking-services-edit="${id}">Dịch vụ</button>`);
-  a.push(`<button class="btn btn-success btn-sm" data-action="confirm" data-id="${id}">Xác nhận</button>`);
   a.push(`<button class="btn btn-danger btn-sm" data-action="cancel" data-id="${id}">Hủy</button>`);
  }else if(status==='DA_XAC_NHAN'){
+  a.push(`<button class="btn btn-primary btn-sm" data-action="check-in" data-id="${id}" title="Nhận phòng và chuyển Booking sang ĐANG Ở">Nhận phòng</button>`);
   a.push(`<button class="btn btn-outline btn-sm" data-booking-edit="${id}">Sửa</button>`);
   a.push(`<button class="btn btn-outline btn-sm" data-booking-services-edit="${id}">Dịch vụ</button>`);
-  a.push(`<button class="btn btn-primary btn-sm" data-action="check-in" data-id="${id}" title="Nhận phòng và chuyển Booking sang ĐANG Ở">Nhận phòng</button>`);
   if(!activePay && lastPayment!=='HOAN_TIEN') a.push(`<button class="btn btn-outline btn-sm" data-action="create-payment" data-id="${id}">Lập thanh toán</button>`);
   a.push(`<button class="btn btn-danger btn-sm" data-action="cancel" data-id="${id}">Hủy</button>`);
  }else if(status==='DANG_O'){
-  a.push(`<button class="btn btn-outline btn-sm" data-booking-services-edit="${id}">Dịch vụ</button>`);
   a.push(`<button class="btn btn-primary btn-sm" data-action="check-out" data-id="${id}" title="Trả phòng và hoàn tất lưu trú">Trả phòng</button>`);
+  a.push(`<button class="btn btn-outline btn-sm" data-booking-services-edit="${id}">Dịch vụ</button>`);
   if(!activePay && lastPayment!=='HOAN_TIEN') a.push(`<button class="btn btn-outline btn-sm" data-action="create-payment" data-id="${id}">Lập thanh toán</button>`);
  }else if(status==='HOAN_THANH'){
   if(!activePay && lastPayment!=='HOAN_TIEN') a.push(`<button class="btn btn-outline btn-sm" data-action="create-payment" data-id="${id}">Lập thanh toán</button>`);
@@ -158,7 +204,23 @@ function bookingActions(r){
 }
 function paymentActions(r){return `<button class="btn btn-outline btn-sm" data-status="1" data-id="${r.id}">Sửa</button><button class="btn btn-danger btn-sm" data-payment-delete="${r.id}">Xóa</button>`;}
 async function bookingAction(action,id){if(action==='cancel'&&!confirm('Bạn chắc chắn muốn hủy Booking này?'))return;try{if(action==='create-payment'){const result=await api(`/api/bookings/${id}/create-payment`,{method:'POST',body:'{}'});toast(result.already_exists?`Booking đã có Pay #${result.pay_id}.`:`Đã lập Pay #${result.pay_id} và Hóa đơn #${result.invoice_id}; giao dịch đang chờ chọn phương thức/thanh toán.`);listPage('payments');return;}const names={confirm:'confirm','check-in':'check-in','check-out':'check-out',cancel:null};const result=await api(`/api/bookings/${id}/${action==='cancel'?'':names[action]}`.replace(/\/$/,''),{method:action==='cancel'?'DELETE':'POST',body:action==='cancel'?undefined:'{}'});if(action==='check-out'&&result.pay_id)toast(`Đã trả phòng. Tạo Pay #${result.pay_id} và Hóa đơn #${result.invoice_id}; trạng thái chờ thanh toán.`);else toast('Đã cập nhật Booking.');listPage('bookings');}catch(e){toast(e.message,'error');}}
-async function editPaymentStatus(r){const d=(r.ngay_thanh_toan||'').toString().replace(' ','T').slice(0,16);const canChoose=r.method==='CHUA_CHON'&&r.status==='CHO_THANH_TOAN';openModal(`Cập nhật Pay #${r.id}`,`<form id="entity-form"><div class="form-grid"><div class="field"><label>Ngày tạo giao dịch</label><input type="datetime-local" name="ngay_thanh_toan" value="${esc(d)}" disabled></div><div class="field"><label>Phương thức</label><select name="method">${opts.methods.filter(([v])=>canChoose||v===r.method).map(([v,l])=>`<option value="${v}" ${v===r.method?'selected':''}>${l}</option>`).join('')}</select>${canChoose?'<small>Giao dịch chưa chọn phương thức. Có thể chọn một lần trước khi xác nhận đã nhận tiền.</small>':'<small>Phương thức đã được chốt và không thể thay đổi.</small>'}</div><div class="field full"><label>Trạng thái</label><select name="status">${opts.paystatus.map(([v,l])=>`<option value="${v}" ${v===r.status?'selected':''}>${l}</option>`).join('')}</select><small>Số tiền: ${money(r.so_tien)}. Chỉ chọn “Thành công” sau khi đã thực nhận tiền / đối soát chuyển khoản. Tổng tiền được kiểm tra bởi API/Database.</small></div></div><div class="form-actions"><button class="btn btn-secondary" type="button" data-close>Đóng</button><button class="btn btn-primary">Lưu thay đổi</button></div></form>`);$('#entity-form').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));const payload={status:f.status,method:f.method};try{await api(`/api/payments/${r.id}`,{method:'PUT',body:JSON.stringify(payload)});closeModal();toast('Đã cập nhật thanh toán.');listPage('payments');}catch(x){toast(x.message,'error');}};}
+async function editPaymentStatus(r){
+ const d=(r.ngay_thanh_toan||'').toString().replace(' ','T').slice(0,16);
+ const canChoose=r.method==='CHUA_CHON'&&r.status==='CHO_THANH_TOAN';
+ const methodLabel=({TIEN_MAT:'Tiền mặt',CHUYEN_KHOAN:'Chuyển khoản VietQR',THE:'Thẻ',CHUA_CHON:'Chưa chọn'})[r.method]||r.method;
+ const methodControl=canChoose
+  ?`<select name="method" required>${opts.methods.filter(([v])=>v!=='CHUA_CHON').map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select><small>Khách chưa chọn phương thức. Chọn phương thức thực nhận trước khi xác nhận thanh toán.</small>`
+  :`<input type="text" value="${esc(methodLabel)}" readonly><small>Phương thức này đã được chọn từ Customer Portal hoặc tại quầy. Admin chỉ cần đối soát và cập nhật trạng thái; không cần chọn lại.</small>`;
+ openModal(`Cập nhật Pay #${r.id}`,`<form id="entity-form"><div class="form-grid"><div class="field"><label>Ngày ghi nhận thanh toán</label><input type="datetime-local" name="ngay_thanh_toan" value="${esc(d)}" disabled></div><div class="field"><label>Phương thức thanh toán</label>${methodControl}</div><div class="field full"><label>Trạng thái</label><select name="status">${opts.paystatus.map(([v,l])=>`<option value="${v}" ${v===r.status?'selected':''}>${l}</option>`).join('')}</select><small>Số tiền: ${money(r.so_tien)}. Chỉ chọn “Thành công” sau khi đã thực nhận tiền / đối soát chuyển khoản. Tổng tiền được kiểm tra bởi API/Database.</small></div></div><div class="form-actions"><button class="btn btn-secondary" type="button" data-close>Đóng</button><button class="btn btn-primary">Lưu thay đổi</button></div></form>`);
+ $('#entity-form').onsubmit=async e=>{
+  e.preventDefault();
+  const f=Object.fromEntries(new FormData(e.currentTarget));
+  const payload={status:f.status};
+  if(canChoose) payload.method=f.method;
+  try{await api(`/api/payments/${r.id}`,{method:'PUT',body:JSON.stringify(payload)});closeModal();toast('Đã cập nhật thanh toán.');listPage('payments');}
+  catch(x){toast(x.message,'error');}
+ };
+}
 async function deletePayment(id){if(!confirm(`Xóa giao dịch Pay #${id}? Database sẽ từ chối nếu giao dịch đã gắn hóa đơn/thanh toán hoàn tất.`))return;try{await api(`/api/payments/${id}`,{method:'DELETE'});toast('Đã xóa giao dịch.');listPage('payments');}catch(e){toast(e.message,'error');}}
 async function viewBooking(id){try{const r=await api(`/api/bookings/${id}`);const detail=r.dich_vu||[];openModal(`Chi tiết Booking #${id}`,`<div class="invoice-summary">${[['Phòng',r.so_phong],['Khách hàng',r.ho_ten],['Nhận phòng',dateText(r.ngay_nhan)],['Trả phòng dự kiến',dateText(r.ngay_tra)],['Trả phòng thực tế',dateText(r.ngay_thuc_tra)],['Trạng thái',r.trang_thai],['Tiền phòng',money(r.tien_phong_du_kien)],['Phụ phí mùa cao điểm',money(r.tien_phu_phi_mua_cao_diem)]].map(([k,v])=>`<div class="summary-row"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div><h4 style="font:700 13px Manrope;margin:18px 0 8px">Dịch vụ đã chọn</h4>${miniTable(detail,[['dichvu_id','Mã'],['ten','Dịch vụ'],['don_gia','Đơn giá'],['so_luong','Số lượng'],['thanh_tien','Thành tiền']])}`);}catch(e){toast(e.message,'error');}}
 
@@ -1317,7 +1379,7 @@ async function myBookings(){
   const r=await api('/api/customer/bookings');const rows=r.bookings||[];
   $('#my-bookings').innerHTML=rows.length?`<div class="grid">${rows.map(b=>{
    const editable=['CHO_XAC_NHAN','DANG_O'].includes(b.trang_thai);
-   return `<article class="panel"><div class="panel-head"><div><div class="eyebrow">BOOKING #${b.booking_id}</div><h3 class="panel-title">Phòng ${esc(b.so_phong)} · ${esc(b.loai_phong)}</h3></div>${badge(b.trang_thai)}</div><div class="grid booking-cost-grid"><div><small class="muted">Thời gian lưu trú</small><p><b>${dateText(b.ngay_nhan)} → ${dateText(b.ngay_tra)}</b></p></div><div><small class="muted">Tiền phòng</small><p><b>${money(b.tien_phong_du_kien)}</b></p></div><div><small class="muted">Phụ phí mùa cao điểm</small><p><b>${money(b.tien_phu_phi_mua_cao_diem)}</b></p></div><div><small class="muted">Tiền dịch vụ</small><p><b>${money(b.tong_tien_dich_vu??0)}</b></p></div><div><small class="muted">Tổng dự kiến</small><p><b>${money(Number(b.tien_phong_du_kien||0)+Number(b.tien_phu_phi_mua_cao_diem||0)+Number(b.tong_tien_dich_vu||0))}</b></p></div></div><div class="actions" style="margin-top:12px">${editable?`<button class="btn btn-outline btn-sm" data-edit-services="${b.booking_id}">＋ / − Chỉnh sửa dịch vụ</button>`:((['CHO_XAC_NHAN','DANG_O'].includes(b.trang_thai)&&Number(b.da_thanh_toan||0)>0)?'<small class="muted">Booking đã thanh toán; vui lòng liên hệ lễ tân để ghi nhận dịch vụ phát sinh.</small>':'')}${['DA_XAC_NHAN','DANG_O','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-primary btn-sm" data-pay-booking="${b.booking_id}">Thanh toán / Hóa đơn</button>`:''}${!['DA_HUY','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-danger btn-sm" data-cancel-booking="${b.booking_id}">Hủy Booking</button>`:''}</div></article>`;
+   return `<article class="panel"><div class="panel-head"><div><div class="eyebrow">BOOKING #${b.booking_id}</div><h3 class="panel-title">Phòng ${esc(b.so_phong)} · ${esc(b.loai_phong)}</h3></div>${badge(b.trang_thai)}</div><div class="grid booking-cost-grid"><div><small class="muted">Thời gian lưu trú</small><p><b>${dateText(b.ngay_nhan)} → ${dateText(b.ngay_tra)}</b></p></div><div><small class="muted">Tiền phòng</small><p><b>${money(b.tien_phong_du_kien)}</b></p></div><div><small class="muted">Phụ phí mùa cao điểm</small><p><b>${money(b.tien_phu_phi_mua_cao_diem)}</b></p></div><div><small class="muted">Tiền dịch vụ</small><p><b>${money(b.tong_tien_dich_vu??0)}</b></p></div><div class="booking-cost-total"><small>Tổng dự kiến</small><p><b>${money(Number(b.tien_phong_du_kien||0)+Number(b.tien_phu_phi_mua_cao_diem||0)+Number(b.tong_tien_dich_vu||0))}</b></p></div></div><div class="actions" style="margin-top:12px">${editable?`<button class="btn btn-outline btn-sm" data-edit-services="${b.booking_id}">＋ / − Chỉnh sửa dịch vụ</button>`:((['CHO_XAC_NHAN','DANG_O'].includes(b.trang_thai)&&Number(b.da_thanh_toan||0)>0)?'<small class="muted">Booking đã thanh toán; vui lòng liên hệ lễ tân để ghi nhận dịch vụ phát sinh.</small>':'')}${['DA_XAC_NHAN','DANG_O','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-primary btn-sm" data-pay-booking="${b.booking_id}">Thanh toán / Hóa đơn</button>`:''}${!['DA_HUY','HOAN_THANH'].includes(b.trang_thai)?`<button class="btn btn-danger btn-sm" data-cancel-booking="${b.booking_id}">Hủy Booking</button>`:''}</div></article>`;
   }).join('')}</div>`:'<div class="empty panel">Bạn chưa có Booking nào. Hãy tìm phòng để bắt đầu.</div>';
   $$('[data-pay-booking]').forEach(b=>b.onclick=()=>customerPay(Number(b.dataset.payBooking)));
   $$('[data-cancel-booking]').forEach(b=>b.onclick=()=>cancelCustomerBooking(Number(b.dataset.cancelBooking)));

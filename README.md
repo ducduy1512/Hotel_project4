@@ -2,6 +2,13 @@
 
 Phiên bản chạy của project dùng **SQLite nhúng trong Python**. Người dùng không cần cài MySQL Server, không cần MySQL Workbench và không cần chạy file SQL thủ công.
 
+
+## Giao diện Admin Booking mới nhất
+
+Build frontend hiện tại: `customer-booking-total-admin-actions-row-20261226-05`.
+
+Trong trang Quản lý Booking, hàng dữ liệu giữ đủ các cột Dịch vụ và Tổng dự kiến; thanh thao tác được đặt thành một hàng ngang riêng ngay bên dưới từng Booking. Chi tiết triển khai và kiểm thử xem `docs/BOOKING_ACTIONS_ROW_LAYOUT_2026-12-26.md`.
+
 ## Chạy project trên máy mới bằng PyCharm
 
 1. Cài Python 3.10 trở lên và Git.
@@ -174,3 +181,11 @@ node --check frontend/app.js
 ```
 
 Lưu ý: 65/65 test xác nhận SQLite/API. Muốn tuyên bố MySQL đã được kiểm thử runtime, cần chạy script triển khai và smoke test trong môi trường MySQL 8.0.16+ riêng biệt.
+
+## Bản cập nhật Customer–Admin Booking/Payment (26/12/2026)
+
+- Frontend build: `customer-booking-total-admin-actions-20261226-04`.
+- Sửa hiển thị hành động Admin theo trạng thái Booking; `CHO_XAC_NHAN` có nút Xác nhận, `DA_XAC_NHAN` có Nhận phòng và `DANG_O` có Trả phòng.
+- Sửa transaction để phương thức Customer chọn cho Pay chờ `CHUA_CHON` được commit và hiển thị nhất quán ở màn hình Admin.
+- Admin chỉ chọn phương thức khi Pay còn `CHUA_CHON`; nếu Customer đã chọn Tiền mặt/Thẻ/Chuyển khoản, phương thức được hiển thị chỉ đọc.
+- Chi tiết và cách kiểm thử: [`docs/CUSTOMER_ADMIN_BOOKING_PAYMENT_SYNC_FIX_2026-12-26.md`](docs/CUSTOMER_ADMIN_BOOKING_PAYMENT_SYNC_FIX_2026-12-26.md).

@@ -64,3 +64,12 @@ Xác định PID đang giữ cổng 8000, đóng đúng terminal tương ứng h
 
 - Nếu `/api-info` **không** trả `booking-actions-20261223-02`, trình duyệt đang nói chuyện với Backend cũ hoặc Backend được khởi động từ một thư mục khác.
 - Nếu `/api-info` đúng mã build nhưng nút vẫn vắng mặt, chụp thêm ảnh Terminal có dòng `PROJECT`, ảnh kết quả `/api-info` và Console của trình duyệt để xác định lỗi tiếp theo.
+
+
+## Bản cập nhật 26/12/2026 – đồng bộ Customer/Admin
+
+Frontend build hiện hành: `customer-booking-total-admin-actions-20261226-04`. Build mới bổ sung nhận diện trạng thái Booking theo cả mã chuẩn và nhãn tương thích, đồng thời hiển thị nút chuyển trạng thái ở đầu nhóm thao tác.
+
+Luồng Customer chọn phương thức cho Pay chờ đã được sửa: khi tái sử dụng Pay `CHUA_CHON` đã có Hóa đơn, API khóa Booking/Pay, cập nhật method trong transaction và COMMIT trước khi báo thành công. Admin nhìn thấy đúng `TIEN_MAT`, `THE` hoặc `CHUYEN_KHOAN`; nếu method đã được chọn thì màn hình Admin hiển thị phương thức dạng chỉ đọc, không yêu cầu chọn lại. Chỉ Pay vẫn `CHUA_CHON` mới hiển thị bộ chọn phương thức.
+
+Sau khi giải nén bản ZIP mới, tắt server cũ, chạy lại `python app.py`, kiểm tra `/api-info` có `frontend_build = customer-booking-total-admin-actions-20261226-04`, sau đó nhấn `Ctrl + F5`.
